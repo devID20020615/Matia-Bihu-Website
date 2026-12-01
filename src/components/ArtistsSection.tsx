@@ -1,0 +1,297 @@
+import { useEffect, useState } from 'react';
+import {
+  AnimatePresence,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+} from 'motion/react';
+import { ChevronDown } from 'lucide-react';
+import {
+  ARTISTS,
+  ArtistEntry,
+  Language,
+  UI_COPY,
+  toAssameseDigits,
+} from '../data/festivalData';
+import { CulturalArchivalPlate } from './AssameseAnimations';
+
+export function ArtistsSection({ lang }: { lang: Language }) {
+  const prefersReduced = useReducedMotion();
+  const [hoveredArtist, setHoveredArtist] = useState<ArtistEntry | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  // Decoupled GPU-composited cursor tracking (no transform collision with scale/fade)
+  const rawX = useMotionValue(0);
+  const rawY = useMotionValue(0);
+  const springConfig = prefersReduced
+    ? { stiffness: 1000, damping: 80, mass: 0.1 }
+    : { stiffness: 460, damping: 36, mass: 0.35 };
+  const springX = useSpring(rawX, springConfig);
+  const springY = useSpring(rawY, springConfig);
+
+  // Dismiss floating preview on scroll so it never lingers awkwardly
+  useEffect(() => {
+    if (!hoveredArtist) return;
+    const onScroll = () => setHoveredArtist(null);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [hoveredArtist]);
+
+  const computeClampedPos = (clientX: number, clientY: number) => {
+    const cardW = Math.min(window.innerWidth * 0.22, 260);
+    const cardH = cardW * (4 / 3);
+    const pad = 20;
+
+    // Position right beside the cursor, flipping left if near the right edge
+    const preferredX = clientX + 28;
+    const clampedX =
+      preferredX + cardW + pad > window.innerWidth
+        ? Math.max(pad, clientX - cardW - 28)
+        : preferredX;
+
+    const clampedY = Math.min(
+      Math.max(pad, clientY - cardH * 0.48),
+      window.innerHeight - cardH - pad
+    );
+
+    return { x: clampedX, y: clampedY };
+  };
+
+  const handleRowPointerEnter = (
+    e: React.PointerEvent<HTMLDivElement>,
+    artist: ArtistEntry
+  ) => {
+    if (e.pointerType === 'touch') return;
+    const pos = computeClampedPos(e.clientX, e.clientY);
+    if (!hoveredArtist) {
+      // Snap immediately to hover entry point so the portrait appears right at the cursor
+      rawX.jump(pos.x);
+      rawY.jump(pos.y);
+      springX.jump(pos.x);
+      springY.jump(pos.y);
+    } else {
+      rawX.set(pos.x);
+      rawY.set(pos.y);
+    }
+    setHoveredArtist(artist);
+  };
+
+  const handleRowPointerMove = (
+    e: React.PointerEvent<HTMLDivElement>,
+    artist: ArtistEntry
+  ) => {
+    if (e.pointerType === 'touch') return;
+    const pos = computeClampedPos(e.clientX, e.clientY);
+    if (!hoveredArtist) {
+      rawX.jump(pos.x);
+      rawY.jump(pos.y);
+      springX.jump(pos.x);
+      springY.jump(pos.y);
+      setHoveredArtist(artist);
+    } else {
+      rawX.set(pos.x);
+      rawY.set(pos.y);
+      if (hoveredArtist.id !== artist.id) {
+        setHoveredArtist(artist);
+      }
+    }
+  };
+
+  const formatIdx = (i: number) => {
+    const raw = String(i + 1).padStart(2, '0');
+    return lang === 'as' ? toAssameseDigits(raw) : raw;
+  };
+
+  const formatYear = (y: number) =>
+    lang === 'as' ? toAssameseDigits(y) : String(y);
+
+  const showFloatingPreview =
+    hoveredArtist !== null && expandedId !== hoveredArtist.id;
+
+  return (
+    <section
+      id="artists"
+      className="max-w-[1440px] mx-auto px-[4vw] py-[clamp(72px,9vw,140px)] border-t border-[var(--line)] grid grid-cols-1 lg:grid-cols-[1fr_4fr] gap-10 lg:gap-[3vw]"
+    >
+      {/* Chapter Rail */}
+      <div className="lg:sticky lg:top-24 self-start text-[var(--mute)]">
+        <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
+          {UI_COPY.artists.chapterNum[lang]}
+        </span>
+        <span className="font-kicker block">
+          {UI_COPY.artists.chapterLabel[lang]}
+        </span>
+        <p className="mt-4 text-xs text-[var(--mute)] max-w-[20ch] leading-relaxed">
+          {UI_COPY.artists.hint[lang]}
+        </p>
+      </div>
+
+      {/* Roster Column */}
+      <div>
+        <motion.h2
+          initial={prefersReduced ? false : { opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.3 }}
+          transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+          className="font-editorial font-medium text-[clamp(38px,5.8vw,90px)] leading-[0.98] tracking-[-0.01em] mb-12 headline-balance"
+        >
+          {UI_COPY.artists.headingPrefix[lang]}
+          <em className="italic text-[var(--crimson)]">
+            {UI_COPY.artists.headingItalic[lang]}
+          </em>
+        </motion.h2>
+
+        <div
+          className="border-t border-[var(--line-strong)]"
+          onPointerLeave={() => setHoveredArtist(null)}
+        >
+          {ARTISTS.map((artist, idx) => {
+            const isExpanded = expandedId === artist.id;
+            const imgBroken = !artist.image || failedImages[artist.id];
+
+            return (
+              <div
+                key={artist.id}
+                className="border-b border-[var(--line)]"
+                onPointerEnter={(e) => handleRowPointerEnter(e, artist)}
+                onPointerMove={(e) => handleRowPointerMove(e, artist)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setExpandedId(isExpanded ? null : artist.id)}
+                  aria-expanded={isExpanded}
+                  className="group w-full text-left py-5 md:py-6 grid grid-cols-[44px_1fr_auto] md:grid-cols-[64px_1fr_auto] items-baseline gap-4 cursor-pointer focus-visible:outline-offset-[-2px]"
+                >
+                  <span className="font-editorial italic font-medium text-lg text-[var(--crimson)] tabular-nums">
+                    {formatIdx(idx)}
+                  </span>
+
+                  <span className="font-editorial font-medium text-[clamp(28px,4.8vw,74px)] leading-[1.04] transition-transform duration-300 ease-out group-hover:translate-x-3 group-hover:italic group-hover:text-[var(--crimson)]">
+                    {artist.name[lang]}
+                  </span>
+
+                  <span className="inline-flex items-center gap-3 font-kicker text-[var(--mute)] tabular-nums shrink-0">
+                    <span>{formatYear(artist.year)}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform duration-200 ${
+                        isExpanded ? 'rotate-180 text-[var(--crimson)]' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                {/* Inline Expandable Archival Stage Card (accessible for mobile, touch & keyboard) */}
+                <AnimatePresence initial={false}>
+                  {isExpanded && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <div className="pb-7 pt-2 pl-[44px] md:pl-[64px] grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-6 items-start">
+                        <div className="aspect-[3/4] w-40 sm:w-full overflow-hidden border border-[var(--line)] bg-[var(--surface)]">
+                          {!imgBroken ? (
+                            <img
+                              src={artist.image}
+                              alt={`${artist.name.en} performing at Matia Rongali Bihu`}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setFailedImages((prev) => ({
+                                  ...prev,
+                                  [artist.id]: true,
+                                }))
+                              }
+                              className="w-full h-full object-cover object-top"
+                            />
+                          ) : (
+                            <CulturalArchivalPlate
+                              motif={artist.motif}
+                              tone={artist.tone}
+                              title={artist.name[lang]}
+                              subtitle={formatYear(artist.year)}
+                            />
+                          )}
+                        </div>
+
+                        <div className="space-y-2.5 max-w-xl">
+                          <div className="font-kicker text-[var(--crimson)] flex flex-wrap items-center gap-2">
+                            <span>{artist.role[lang]}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              {UI_COPY.artists.editionLabel[lang]}{' '}
+                              {formatYear(artist.year)}
+                            </span>
+                          </div>
+                          <p className="text-[var(--ink)]/85 leading-relaxed">
+                            {artist.highlight[lang]}
+                          </p>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Outer Positioning Wrapper: Strictly owns spring x/y cursor coordinates */}
+      <motion.div
+        style={{
+          x: springX,
+          y: springY,
+          width: 'min(22vw, 260px)',
+        }}
+        className="fixed left-0 top-0 z-40 pointer-events-none"
+      >
+        <AnimatePresence mode="wait">
+          {showFloatingPreview && hoveredArtist && (
+            <motion.div
+              key={hoveredArtist.id}
+              initial={{ opacity: 0, scale: 0.93 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="relative aspect-[3/4] w-full overflow-hidden border border-[var(--line-strong)] bg-[var(--surface)] shadow-2xl"
+            >
+              {hoveredArtist.image && !failedImages[hoveredArtist.id] ? (
+                <img
+                  src={hoveredArtist.image}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedImages((prev) => ({
+                      ...prev,
+                      [hoveredArtist.id]: true,
+                    }))
+                  }
+                  className="w-full h-full object-cover object-top"
+                />
+              ) : (
+                <CulturalArchivalPlate
+                  motif={hoveredArtist.motif}
+                  tone={hoveredArtist.tone}
+                  title={hoveredArtist.name[lang]}
+                  subtitle={formatYear(hoveredArtist.year)}
+                />
+              )}
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#110807]/90 via-[#110807]/45 to-transparent p-3.5 text-[#efe5ce]">
+                <p className="font-editorial text-lg leading-tight text-[#efe5ce]">
+                  {hoveredArtist.name[lang]}
+                </p>
+                <p className="font-kicker text-[10px] text-[#d3a347] mt-0.5">
+                  {hoveredArtist.role[lang]}
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+    </section>
+  );
+}

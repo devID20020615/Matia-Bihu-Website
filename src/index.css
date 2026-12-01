@@ -1,0 +1,153 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f2ebd9;
+  --surface: #e8dec6;
+  --ink: #1c100c;
+  --mute: #6b5b4e;
+  --crimson: #8a151e;
+  --gold: #b98a2e;
+  --stage: #110807;
+  --stage-ink: #efe5ce;
+  --line: rgba(28, 16, 12, 0.16);
+  --line-strong: rgba(28, 16, 12, 0.72);
+  --font-serif: "Cormorant Garamond", "Noto Serif Bengali", Georgia, serif;
+  --font-sans: "Hanken Grotesk", "Noto Serif Bengali", system-ui, -apple-system, sans-serif;
+  --font-as: "Noto Serif Bengali", "Cormorant Garamond", serif;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #140d0b;
+  --surface: #1f1512;
+  --ink: #efe5ce;
+  --mute: #a89987;
+  --crimson: #da5b63;
+  --gold: #d3a347;
+  --stage: #0d0605;
+  --stage-ink: #efe5ce;
+  --line: rgba(239, 229, 206, 0.16);
+  --line-strong: rgba(239, 229, 206, 0.7);
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg);
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 280ms ease, color 280ms ease;
+  overflow-x: clip;
+}
+
+html[lang="as"] body,
+html[lang="as"] .font-editorial {
+  font-family: var(--font-as);
+}
+
+.dark body {
+  letter-spacing: 0.01em;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-kicker {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+html[lang="as"] .font-kicker {
+  font-family: var(--font-as);
+  letter-spacing: 0.06em;
+  text-transform: none;
+  font-size: 12.5px;
+}
+
+.headline-balance {
+  text-wrap: balance;
+}
+
+/* Tactile Muga paper grain overlay */
+.paper-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.055;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Hero spotlight calligraphy: exterior-only unified outline + cursor-synced mask */
+.bihu-glyph-outline {
+  color: #d3a347;
+  filter: url(#bihu-clean-outline);
+}
+
+.bihu-spotlight-mask {
+  mask-image: radial-gradient(
+    circle clamp(150px, 22vw, 350px) at var(--mx, 50%) var(--my, 44%),
+    #000 0%,
+    rgba(0, 0, 0, 0.9) 26%,
+    rgba(0, 0, 0, 0.32) 58%,
+    transparent 100%
+  );
+  -webkit-mask-image: radial-gradient(
+    circle clamp(150px, 22vw, 350px) at var(--mx, 50%) var(--my, 44%),
+    #000 0%,
+    rgba(0, 0, 0, 0.9) 26%,
+    rgba(0, 0, 0, 0.32) 58%,
+    transparent 100%
+  );
+}
+
+/* Seamless marquee ticker */
+@keyframes marbs-marquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.marquee-track {
+  display: inline-flex;
+  width: max-content;
+  animation: marbs-marquee 48s linear infinite;
+  will-change: transform;
+}
+
+.marquee-container:hover .marquee-track {
+  animation-play-state: paused;
+}
+
+/* Focus visibility */
+:focus-visible {
+  outline: 2px solid var(--crimson);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .marquee-track {
+    animation: none;
+  }
+}
