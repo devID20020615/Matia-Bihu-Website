@@ -2,12 +2,10 @@ import { useRef } from 'react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
 
 /**
- * Scroll-woven Assamese Phulam Gamosa divider.
- * Animates crimson selvedge threads and traditional diamond loom motifs
- * using GPU-composited transforms and stroke pathLength.
+ * Static woven Assamese Phulam Gamosa divider.
+ * Renders crimson selvedge threads, Muga gold warp lines, and repeating diamond loom motifs.
  */
 export function GamosaWeaveDivider({ className = '' }: { className?: string }) {
-  const prefersReduced = useReducedMotion();
   const motifCount = 24;
 
   return (
@@ -15,85 +13,59 @@ export function GamosaWeaveDivider({ className = '' }: { className?: string }) {
       className={`relative w-full overflow-hidden select-none bg-[#f5efe0] dark:bg-[#1b120f] border-y border-[var(--line)] ${className}`}
       aria-hidden="true"
     >
-      <motion.div
-        initial={prefersReduced ? { scaleX: 1, opacity: 1 } : { scaleX: 0.15, opacity: 0.35 }}
-        whileInView={{ scaleX: 1, opacity: 1 }}
-        viewport={{ once: true, amount: 0.5 }}
-        transition={{ duration: 0.95, ease: [0.16, 1, 0.3, 1] }}
-        style={{ transformOrigin: 'center center' }}
-        className="w-full"
+      <svg
+        viewBox="0 0 1200 28"
+        preserveAspectRatio="xMidYMid slice"
+        className="block w-full h-[26px]"
       >
-        <svg
-          viewBox="0 0 1200 28"
-          preserveAspectRatio="xMidYMid slice"
-          className="block w-full h-[26px]"
-        >
-          {/* Top & bottom crimson selvedge bands */}
-          <rect x="0" y="0" width="1200" height="3.5" fill="#8A151E" />
-          <rect x="0" y="24.5" width="1200" height="3.5" fill="#8A151E" />
+        {/* Top & bottom crimson selvedge bands */}
+        <rect x="0" y="0" width="1200" height="3.5" fill="#8A151E" />
+        <rect x="0" y="24.5" width="1200" height="3.5" fill="#8A151E" />
 
-          {/* Fine Muga gold guide threads */}
-          <motion.line
-            x1="0"
-            y1="6"
-            x2="1200"
-            y2="6"
-            stroke="#B98A2E"
-            strokeWidth="0.9"
-            strokeDasharray="6 6"
-            initial={prefersReduced ? { pathLength: 1 } : { pathLength: 0 }}
-            whileInView={{ pathLength: 1 }}
-            viewport={{ once: true, amount: 0.5 }}
-            transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1] }}
-          />
-          <motion.line
-            x1="0"
-            y1="22"
-            x2="1200"
-            y2="22"
-            stroke="#B98A2E"
-            strokeWidth="0.9"
-            strokeDasharray="6 6"
-            initial={prefersReduced ? { pathLength: 1 } : { pathLength: 0 }}
-            whileInView={{ pathLength: 1 }}
-            viewport={{ once: true, amount: 0.5 }}
-            transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1] }}
-          />
+        {/* Fine Muga gold guide threads */}
+        <line
+          x1="0"
+          y1="6"
+          x2="1200"
+          y2="6"
+          stroke="#B98A2E"
+          strokeWidth="0.9"
+          strokeDasharray="6 6"
+        />
+        <line
+          x1="0"
+          y1="22"
+          x2="1200"
+          y2="22"
+          stroke="#B98A2E"
+          strokeWidth="0.9"
+          strokeDasharray="6 6"
+        />
 
-          {/* Repeating traditional Phulam diamond loom motifs */}
-          {Array.from({ length: motifCount }).map((_, idx) => {
-            const cx = idx * 50 + 25;
-            return (
-              <g key={idx}>
-                {/* Connecting gold shuttle thread */}
-                <rect x={cx - 24} y="13.2" width="9" height="1.6" fill="#B98A2E" opacity="0.85" />
-                <rect x={cx + 15} y="13.2" width="9" height="1.6" fill="#B98A2E" opacity="0.85" />
-                {/* Outer crimson diamond */}
-                <motion.path
-                  d={`M ${cx} 7.5 L ${cx + 9.5} 14 L ${cx} 20.5 L ${cx - 9.5} 14 Z`}
-                  fill="#8A151E"
-                  initial={prefersReduced ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.4 }}
-                  whileInView={{ opacity: 1, scale: 1 }}
-                  viewport={{ once: true, amount: 0.5 }}
-                  transition={{
-                    duration: 0.45,
-                    delay: prefersReduced ? 0 : Math.abs(idx - motifCount / 2) * 0.028,
-                    ease: [0.16, 1, 0.3, 1],
-                  }}
-                  style={{ transformOrigin: `${cx}px 14px` }}
-                />
-                {/* Inner Muga ivory eye */}
-                <path
-                  d={`M ${cx} 10.6 L ${cx + 4.4} 14 L ${cx} 17.4 L ${cx - 4.4} 14 Z`}
-                  fill="#F5EFE0"
-                />
-                {/* Center gold seed */}
-                <circle cx={cx} cy="14" r="1.4" fill="#B98A2E" />
-              </g>
-            );
-          })}
-        </svg>
-      </motion.div>
+        {/* Repeating traditional Phulam diamond loom motifs */}
+        {Array.from({ length: motifCount }).map((_, idx) => {
+          const cx = idx * 50 + 25;
+          return (
+            <g key={idx}>
+              {/* Connecting gold shuttle thread */}
+              <rect x={cx - 24} y="13.2" width="9" height="1.6" fill="#B98A2E" opacity="0.85" />
+              <rect x={cx + 15} y="13.2" width="9" height="1.6" fill="#B98A2E" opacity="0.85" />
+              {/* Outer crimson diamond */}
+              <path
+                d={`M ${cx} 7.5 L ${cx + 9.5} 14 L ${cx} 20.5 L ${cx - 9.5} 14 Z`}
+                fill="#8A151E"
+              />
+              {/* Inner Muga ivory eye */}
+              <path
+                d={`M ${cx} 10.6 L ${cx + 4.4} 14 L ${cx} 17.4 L ${cx - 4.4} 14 Z`}
+                fill="#F5EFE0"
+              />
+              {/* Center gold seed */}
+              <circle cx={cx} cy="14" r="1.4" fill="#B98A2E" />
+            </g>
+          );
+        })}
+      </svg>
     </div>
   );
 }
