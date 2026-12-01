@@ -340,7 +340,7 @@ export const UI_COPY = {
     titlePrefix: { en: 'Matia Anchalik ', as: 'মাটিয়া আঞ্চলিক ' },
     titleItalic: { en: 'Rongali Bihu', as: 'ৰঙালী বিহু' },
     titleSuffix: { en: ' Sanmilani', as: ' সন্মিলনী' },
-    location: { en: 'Goalpara, Assam', as: 'গোৱালপাৰা, অসম' },
+    location: { en: 'Matia, Goalpara, Assam', as: 'মাটিয়া, গোৱালপাৰা, অসম' },
     countdownLabel: { en: 'Bohag Bihu 2027', as: 'ৰঙালী বিহু ২০২৭' },
     daysUnit: { en: 'd', as: 'দিন' },
     hoursUnit: { en: 'h', as: 'ঘণ্টা' },

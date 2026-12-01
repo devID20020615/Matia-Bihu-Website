@@ -2,5 +2,7 @@
   "name": "Matia Anchalik Rongali Bihu Sanmilani",
   "description": "Official bilingual cultural broadsheet and living archive of Matia Anchalik Rongali Bihu Sanmilani in Goalpara, Assam — featuring Assamese animations, hosted artists, festival moments, and community support.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

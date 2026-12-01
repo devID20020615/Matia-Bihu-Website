@@ -8,7 +8,7 @@ import {
   UI_COPY,
   toAssameseDigits,
 } from '../data/festivalData';
-import { DholRhythmBar, KopouPetalsCanvas } from './AssameseAnimations';
+import { KopouPetalsCanvas } from './AssameseAnimations';
 
 interface CountdownParts {
   days: number;
@@ -123,7 +123,7 @@ export function HeroStage({ lang }: { lang: Language }) {
             <feMorphology
               in="SourceAlpha"
               operator="dilate"
-              radius="1.45"
+              radius="1.15"
               result="dilated"
             />
             <feComposite
@@ -132,7 +132,7 @@ export function HeroStage({ lang }: { lang: Language }) {
               operator="out"
               result="ring"
             />
-            <feFlood floodColor="#d3a347" floodOpacity="0.54" result="gold" />
+            <feFlood floodColor="#d3a347" floodOpacity="0.58" result="gold" />
             <feComposite in="gold" in2="ring" operator="in" />
           </filter>
         </defs>
@@ -161,67 +161,51 @@ export function HeroStage({ lang }: { lang: Language }) {
       {/* Drifting Kopou Phul (Foxtail Orchid) petals */}
       <KopouPetalsCanvas density="hero" />
 
-      {/* Sculptural Assamese 'বিহু' Stage Calligraphy — Clean Exterior Outline */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 grid place-items-center pb-[8vh] pointer-events-none select-none z-[3]"
-      >
-        <span
-          className="bihu-glyph-outline leading-[1.2] py-6 whitespace-nowrap"
+      {/* Sculptural Assamese 'মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনী' — Clean Exterior Outline */}
+      <div className="absolute inset-0 grid place-items-center pb-[8vh] px-[5vw] pointer-events-none select-none z-[3]">
+        <h1
+          aria-label="Matia Anchalik Rongali Bihu Sanmilani — মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনী"
+          className="bihu-glyph-outline text-center leading-[1.28] py-6"
           style={{
             fontFamily: '"Noto Serif Bengali", serif',
             fontWeight: 600,
-            fontSize: 'clamp(145px, 31vw, 480px)',
+            fontSize: 'clamp(36px, 7.4vw, 118px)',
           }}
         >
-          বিহু
-        </span>
+          <span className="block">মাটিয়া আঞ্চলিক</span>
+          <span className="block">ৰঙালী বিহু সন্মিলনী</span>
+        </h1>
       </div>
 
-      {/* Illuminated Golden 'বিহু' Layer — Mask applied on full inset-0 box for exact 1:1 cursor sync */}
+      {/* Illuminated Golden Layer — Mask applied on full inset-0 box for exact 1:1 cursor sync */}
       <div
         aria-hidden="true"
-        className="bihu-spotlight-mask absolute inset-0 grid place-items-center pb-[8vh] pointer-events-none select-none z-[3]"
+        className="bihu-spotlight-mask absolute inset-0 grid place-items-center pb-[8vh] px-[5vw] pointer-events-none select-none z-[3]"
       >
-        <span
-          className="leading-[1.2] py-6 whitespace-nowrap text-[#e0b356]"
+        <div
+          className="text-center leading-[1.28] py-6 text-[#e0b356]"
           style={{
             fontFamily: '"Noto Serif Bengali", serif',
             fontWeight: 600,
-            fontSize: 'clamp(145px, 31vw, 480px)',
-            filter: 'drop-shadow(0 0 26px rgba(211, 163, 71, 0.45))',
+            fontSize: 'clamp(36px, 7.4vw, 118px)',
+            filter: 'drop-shadow(0 0 24px rgba(211, 163, 71, 0.45))',
           }}
         >
-          বিহু
-        </span>
+          <span className="block">মাটিয়া আঞ্চলিক</span>
+          <span className="block">ৰঙালী বিহু সন্মিলনী</span>
+        </div>
       </div>
 
-      {/* Foreground Title & Live Bohag Countdown */}
-      <div className="relative z-10 w-full max-w-[1440px] mx-auto px-[4vw] pb-[76px] pt-28 flex flex-col md:flex-row md:items-end justify-between gap-6">
+      {/* Minimalist Lower Hero Metadata Row */}
+      <div className="relative z-10 w-full max-w-[1440px] mx-auto px-[4vw] pb-[44px] pt-24 flex items-end justify-end">
         <motion.div
-          initial={prefersReduced ? false : { opacity: 0, y: 18 }}
+          initial={prefersReduced ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
-          className="max-w-xl"
-        >
-          <h1 className="font-editorial headline-balance font-semibold text-[clamp(30px,4.2vw,62px)] leading-[1.03] tracking-tight text-[#efe5ce]">
-            {UI_COPY.hero.titlePrefix[lang]}
-            <em className="italic text-[#d3a347] font-medium">
-              {UI_COPY.hero.titleItalic[lang]}
-            </em>
-            {UI_COPY.hero.titleSuffix[lang]}
-          </h1>
-        </motion.div>
-
-        <motion.div
-          initial={prefersReduced ? false : { opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.85, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-          className="md:text-right text-[#efe5ce]/85 space-y-1.5"
+          transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+          className="text-right text-[#efe5ce]/85 space-y-1.5"
         >
           <p className="font-kicker text-[#efe5ce]">{UI_COPY.hero.location[lang]}</p>
-          <div className="font-kicker tabular-nums flex items-center md:justify-end gap-2.5 text-[#efe5ce]/80">
-            <DholRhythmBar />
+          <p className="font-kicker tabular-nums text-[#efe5ce]/80">
             {countdown.arrived ? (
               <span className="text-[#d3a347]">{UI_COPY.hero.celebrating[lang]}</span>
             ) : (
@@ -236,7 +220,7 @@ export function HeroStage({ lang }: { lang: Language }) {
                 {UI_COPY.hero.toGo[lang]}
               </span>
             )}
-          </div>
+          </p>
         </motion.div>
       </div>
 
