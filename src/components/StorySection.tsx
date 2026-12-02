@@ -12,9 +12,11 @@ import { CulturalArchivalPlate, JaapiMedallion } from './AssameseAnimations';
 function AnimatedCounter({
   target,
   lang,
+  suffix = '+',
 }: {
   target: number;
   lang: Language;
+  suffix?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true, amount: 0.4 });
@@ -53,7 +55,17 @@ function AnimatedCounter({
   return (
     <span ref={ref} className="tabular-nums">
       {formatNumberForLang(displayValue, lang)}
-      {done ? '+' : ''}
+      {done && suffix ? (
+        suffix === 'st' ? (
+          <sup className="text-[0.42em] font-editorial italic ml-0.5 align-super">
+            {suffix}
+          </sup>
+        ) : (
+          suffix
+        )
+      ) : (
+        ''
+      )}
     </span>
   );
 }
@@ -121,7 +133,11 @@ export function StorySection({ lang }: { lang: Language }) {
               } ${idx === 1 ? 'sm:pr-6' : ''}`}
             >
               <b className="block font-editorial font-medium text-[clamp(44px,5.8vw,88px)] leading-none text-[var(--ink)]">
-                <AnimatedCounter target={stat.value} lang={lang} />
+                <AnimatedCounter
+                  target={stat.value}
+                  lang={lang}
+                  suffix={stat.suffix ? stat.suffix[lang] : '+'}
+                />
               </b>
               <span className="block font-kicker text-[var(--crimson)] mt-3">
                 {stat.label[lang]}

@@ -1,5 +1,6 @@
 import { Moon, Sun } from 'lucide-react';
 import {
+  IMAGES,
   Language,
   SANMILANI_CONTACT,
   UI_COPY,
@@ -38,9 +39,21 @@ export function FooterSection({
       <KopouPetalsCanvas density="footer" />
 
       <div className="relative z-10 max-w-[1440px] mx-auto px-[4vw] pt-[clamp(76px,9vw,136px)]">
-        <p className="font-kicker text-[#d3a347] mb-4">
-          {UI_COPY.footer.kicker[lang]}
-        </p>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7 mb-6">
+          <img
+            src={IMAGES.officialLogo}
+            alt="51st Matia Anchalik Rongali Bihu Sanmilani official crest (Established 1971)"
+            className="h-20 sm:h-24 w-auto object-contain self-start shrink-0 drop-shadow-[0_0_16px_rgba(239,229,206,0.34)]"
+          />
+          <div className="space-y-1">
+            <p className="font-kicker text-[#d3a347]">
+              {UI_COPY.footer.kicker[lang]}
+            </p>
+            <p className="font-kicker text-[#efe5ce]/60">
+              {UI_COPY.footer.established[lang]} · {UI_COPY.footer.place[lang]}
+            </p>
+          </div>
+        </div>
 
         <h2 className="font-editorial font-medium text-[clamp(48px,10vw,168px)] leading-[0.92] tracking-[-0.015em] headline-balance">
           {UI_COPY.footer.headingPrefix[lang]}
@@ -80,7 +93,8 @@ export function FooterSection({
         {/* Quiet Bilingual Colophon & Theme Toggle */}
         <div className="border-t border-[#efe5ce]/20 pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 font-kicker text-[#efe5ce]/65">
           <span>
-            © {displayYear} {UI_COPY.footer.copyright[lang]}
+            © {displayYear} {UI_COPY.footer.copyright[lang]} ·{' '}
+            {UI_COPY.footer.established[lang]}
           </span>
 
           <div className="flex flex-wrap items-center gap-6">

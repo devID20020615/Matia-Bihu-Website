@@ -237,9 +237,7 @@ export function HeroStage({ lang }: { lang: Language }) {
                   <span className="text-[#d3a347] mr-7" aria-hidden="true">
                     ✦
                   </span>
-                  <span>
-                    {artist.name[lang]} · {lang === 'as' ? toAssameseDigits(artist.year) : artist.year}
-                  </span>
+                  <span>{artist.name[lang]}</span>
                 </span>
               ))}
             </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Menu, Moon, Sun, X } from 'lucide-react';
-import { Language, UI_COPY } from '../data/festivalData';
+import { IMAGES, Language, UI_COPY } from '../data/festivalData';
 
 interface NavbarProps {
   lang: Language;
@@ -62,12 +62,21 @@ export function Navbar({
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
         <div className="max-w-[1440px] mx-auto px-[4vw] h-[60px] flex items-center justify-between gap-8">
-          {/* Zone 1: Single-element brand wordmark */}
+          {/* Zone 1: Official Crest + Single-line Brand Wordmark */}
           <a
             href="#hero"
-            className="font-kicker whitespace-nowrap shrink-0 hover:opacity-75 transition-opacity"
+            className="inline-flex items-center gap-2.5 font-kicker whitespace-nowrap shrink-0 hover:opacity-80 transition-opacity"
           >
-            {UI_COPY.brand[lang]}
+            <img
+              src={IMAGES.officialLogo}
+              alt="51st Matia Anchalik Rongali Bihu Sanmilani official crest"
+              className={`h-9 w-auto object-contain shrink-0 transition-[filter] duration-300 ${
+                !scrolled || theme === 'dark'
+                  ? 'drop-shadow-[0_0_6px_rgba(239,229,206,0.48)]'
+                  : 'drop-shadow-[0_1px_2px_rgba(28,16,12,0.16)]'
+              }`}
+            />
+            <span>{UI_COPY.brand[lang]}</span>
           </a>
 
           {/* Zone 2: 5 concise single-line navigation links */}
@@ -144,9 +153,20 @@ export function Navbar({
             >
               <div>
                 <div className="flex items-center justify-between pb-6 border-b border-[var(--line)]">
-                  <span className="font-kicker text-[var(--crimson)]">
-                    {UI_COPY.brand[lang]}
-                  </span>
+                  <div className="inline-flex items-center gap-2.5">
+                    <img
+                      src={IMAGES.officialLogo}
+                      alt="51st Matia Anchalik Rongali Bihu Sanmilani official crest"
+                      className={`h-9 w-auto object-contain shrink-0 ${
+                        theme === 'dark'
+                          ? 'drop-shadow-[0_0_6px_rgba(239,229,206,0.45)]'
+                          : ''
+                      }`}
+                    />
+                    <span className="font-kicker text-[var(--crimson)]">
+                      {UI_COPY.brand[lang]}
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setDrawerOpen(false)}

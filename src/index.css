@@ -129,7 +129,7 @@ html[lang="as"] .font-kicker {
 .marquee-track {
   display: inline-flex;
   width: max-content;
-  animation: marbs-marquee 48s linear infinite;
+  animation: marbs-marquee 68s linear infinite;
   will-change: transform;
 }
 

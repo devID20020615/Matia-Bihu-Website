@@ -8,7 +8,6 @@ export interface LocalizedText {
 export interface ArtistEntry {
   id: string;
   name: LocalizedText;
-  year: number;
   role: LocalizedText;
   highlight: LocalizedText;
   image?: string;
@@ -38,6 +37,7 @@ export interface CommitteeMember {
 
 export interface StatItem {
   value: number;
+  suffix?: LocalizedText;
   label: LocalizedText;
   detail: LocalizedText;
 }
@@ -49,6 +49,7 @@ export interface StatItem {
  */
 
 export const IMAGES = {
+  officialLogo: '/assets/aistudio/51th_matia_bihu_logo_fdf188d6.png',
   heroStage: '/src/assets/images/bihu_hero_stage_1796118594624.jpg',
   mainStageCrowd: '/src/assets/images/bihu_main_stage_crowd_1796118597181.jpg',
   husoriDholPepa: '/src/assets/images/bihu_husori_dhol_pepa_1796118595586.jpg',
@@ -73,17 +74,20 @@ export const SANMILANI_CONTACT = {
 
 export const STATS: StatItem[] = [
   {
-    value: 20,
-    label: { en: 'Years of Bihu', as: 'বছৰৰ ঐতিহ্য' },
-    detail: { en: 'Annual Bohag editions in Matia', as: 'মাটিয়াত বাৰ্ষিক বহাগ বিহু' },
+    value: 51,
+    suffix: { en: 'st', as: '' },
+    label: { en: 'Rongali Bihu Edition', as: 'সংখ্যক ৰঙালী বিহু' },
+    detail: { en: 'Established 1971 in Matia', as: 'স্থাপিত : ১৯৭১, মাটিয়া' },
   },
   {
     value: 40,
+    suffix: { en: '+', as: '+' },
     label: { en: 'Artists hosted', as: 'নিমন্ত্ৰিত শিল্পী' },
     detail: { en: 'Folk, Husori & vocal icons', as: 'লোকশিল্পী, হুঁচৰি আৰু কণ্ঠশিল্পী' },
   },
   {
     value: 10000,
+    suffix: { en: '+', as: '+' },
     label: { en: 'Crowd each night', as: 'প্ৰতি নিশাৰ দৰ্শক' },
     detail: { en: 'Families across Goalpara district', as: 'গোৱালপাৰা জিলাৰ ৰাইজ' },
   },
@@ -92,81 +96,171 @@ export const STATS: StatItem[] = [
 export const ARTISTS: ArtistEntry[] = [
   {
     id: 'artist-1',
-    name: { en: 'Angarag Mahanta', as: 'অংগৰাগ মহন্ত' },
-    year: 2025,
-    role: { en: 'Headline Cultural Night', as: 'মুখ্য সাংস্কৃতিক সন্ধিয়া' },
+    name: { en: 'Priyanka Bharali', as: 'প্ৰিয়ংকা ভৰালী' },
+    role: { en: 'Bihu & Contemporary Vocalist', as: 'বিহু আৰু আধুনিক কণ্ঠশিল্পী' },
     highlight: {
-      en: 'An unforgettable Bohag evening of Borgeet-infused ballads and Bihu choruses that kept the Matia field singing well past midnight.',
-      as: 'বৰগীতৰ সুৰ আৰু বিহুনামৰ ধ্বনিৰে মাটিয়াৰ খেলপথাৰ মাজনিশালৈকে মুখৰিত কৰি তোলা এক অবিস্মৰণীয় বহাগ সন্ধিয়া।',
+      en: 'Electrifying Bohag Bihu rhythms and beloved Assamese hits that brought the entire Matia field to its feet.',
+      as: 'বহাগ বিহুৰ উচ্ছ্বাস ভৰা ছন্দ আৰু জনপ্ৰিয় অসমীয়া গীতেৰে মাটিয়াৰ খেলপথাৰ মুখৰিত কৰি তোলা সন্ধিয়া।',
     },
-    image: IMAGES.singerStageNight,
-    motif: 'dhol',
-    tone: 'stage',
-  },
-  {
-    id: 'artist-2',
-    name: { en: 'Bornali Kalita', as: 'বৰ্ণালী কলিতা' },
-    year: 2025,
-    role: { en: 'Bihu Vocalist & Stage Performer', as: 'বিহুগীতৰ কণ্ঠশিল্পী' },
-    highlight: {
-      en: 'Traditional Bihu-naam and vibrant folk rhythms accompanied by local Goalpara dholiyas and pepa players.',
-      as: 'গোৱালপাৰাৰ স্থানীয় ঢুলীয়া আৰু পেঁপাবাদ্যযন্ত্ৰীৰ সৈতে পৰম্পৰাগত বিহুনাম আৰু লোকসংগীতৰ মনমোহা পৰিৱেশন।',
-    },
-    image: IMAGES.dancerMugaKopou,
+    image: '/assets/aistudio/Img_1_46a5d068.jpg',
     motif: 'kopou',
     tone: 'crimson',
   },
   {
-    id: 'artist-3',
-    name: { en: 'Neel Akash', as: 'নীল আকাশ' },
-    year: 2024,
-    role: { en: 'Contemporary Assamese Voice', as: 'আধুনিক অসমীয়া কণ্ঠশিল্পী' },
+    id: 'artist-2',
+    name: { en: 'Angarag Papon Mohanta', as: 'অংগৰাগ পাপন মহন্ত' },
+    role: { en: 'Headline Cultural Night', as: 'মুখ্য সাংস্কৃতিক সন্ধিয়া' },
     highlight: {
-      en: 'High-energy youth night uniting thousands across Matia, Dudhnoi, and Krishnai under warm bamboo stage arches.',
-      as: 'মাটিয়া, দুধনৈ আৰু কৃষ্ণাইৰ হাজাৰ হাজাৰ যুৱক-যুৱতীক একত্ৰিত কৰা প্ৰাণচঞ্চল সাংস্কৃতিক নিশা।',
+      en: 'An unforgettable night of Borgeet-rooted ballads, Bihu choruses, and soulful folk harmonies under Matia’s open sky.',
+      as: 'বৰগীতৰ সুৰ, বিহুনাম আৰু হৃদয়স্পৰ্শী লোকসংগীতেৰে মাটিয়াৰ মুকলি আকাশৰ তলত এক অবিস্মৰণীয় নিশা।',
     },
-    image: IMAGES.mainStageCrowd,
-    motif: 'jaapi',
-    tone: 'muga',
-  },
-  {
-    id: 'artist-4',
-    name: { en: 'Matia Bor-Husori Dal', as: 'মাটিয়া বৰ-হুঁচৰি দল' },
-    year: 2023,
-    role: { en: 'Traditional Husori & Dhol Ensemble', as: 'পৰম্পৰাগত হুঁচৰি আৰু ঢোল বাদন' },
-    highlight: {
-      en: 'Opening blessings in the classic Assamese Husori tradition—dhol, taal, pepa, and gogona resonating across the open maidan.',
-      as: 'ঢোল, তাল, পেঁপা আৰু গগনাৰ ছন্দেৰে মুকলি পথাৰত অসমীয়া পৰম্পৰাগত হুঁচৰিৰ আশীৰ্বাদ।',
-    },
-    image: IMAGES.husoriDholPepa,
+    image: '/assets/aistudio/Img_2_10b075b8.jpg',
     motif: 'dhol',
     tone: 'stage',
   },
   {
-    id: 'artist-5',
-    name: { en: 'Subasana Dutta', as: 'সুবাসনা দত্ত' },
-    year: 2022,
-    role: { en: 'Folk & Modern Melody', as: 'লোক আৰু আধুনিক সংগীত' },
+    id: 'artist-3',
+    name: { en: 'Geetanjali Das', as: 'গীতাঞ্জলি দাস' },
+    role: { en: 'Folk & Modern Vocalist', as: 'লোক আৰু আধুনিক কণ্ঠশিল্পী' },
     highlight: {
-      en: 'Soulful Goalpariya Lokageet tributes paired with spring Bohag compositions that resonated across generations.',
-      as: 'গোৱালপৰীয়া লোকগীতৰ শ্ৰদ্ধাঞ্জলি আৰু বহাগী সুৰৰ সংমিশ্ৰণেৰে সকলো প্ৰজন্মৰ মন জয় কৰা সন্ধিয়া।',
+      en: 'Graceful melodies blending traditional Assamese folk spirit with timeless contemporary favourites.',
+      as: 'পৰম্পৰাগত অসমীয়া লোকসুৰ আৰু চিৰসেউজ আধুনিক গীতৰ অপূৰ্ব সমাহাৰেৰে জীপাল সন্ধিয়া।',
     },
-    image: IMAGES.dancerMugaKopou,
+    image: '/assets/aistudio/Img_3_84b8325c.jpg',
+    motif: 'kopou',
+    tone: 'muga',
+  },
+  {
+    id: 'artist-4',
+    name: { en: 'Neel Akash', as: 'নীল আকাশ' },
+    role: { en: 'Contemporary Assamese Voice', as: 'আধুনিক অসমীয়া কণ্ঠশিল্পী' },
+    highlight: {
+      en: 'High-energy cultural night uniting audiences across Matia, Dudhnoi, and Krishnai beneath our woven bamboo arches.',
+      as: 'মাটিয়া, দুধনৈ আৰু কৃষ্ণাইৰ হাজাৰ হাজাৰ দৰ্শকক একত্ৰিত কৰা প্ৰাণচঞ্চল সাংস্কৃতিক নিশা।',
+    },
+    image: '/assets/aistudio/Img_4_bb7a05c9.png',
+    motif: 'jaapi',
+    tone: 'stage',
+  },
+  {
+    id: 'artist-5',
+    name: { en: 'Jublee Baruah', as: 'জুবলী বৰুৱা' },
+    role: { en: 'Bihu & Folk Performer', as: 'বিহু আৰু লোকশিল্পী' },
+    highlight: {
+      en: 'Vibrant Bihu-naam and expressive folk performances celebrating spring, community, and Assam’s rich songcraft.',
+      as: 'বসন্তৰ আনন্দ আৰু অসমীয়া লোকসংগীতৰ ঐতিহ্যক জীৱন্ত কৰি তোলা মনোমোহা বিহুনামৰ পৰিৱেশন।',
+    },
+    image: '/assets/aistudio/Img_5_bad4401c.jpg',
     motif: 'kopou',
     tone: 'crimson',
   },
   {
     id: 'artist-6',
-    name: { en: 'Babu Baruah', as: 'বাবু বৰুৱা' },
-    year: 2019,
-    role: { en: 'Bihu & Folk Percussion Night', as: 'বিহু আৰু লোকবাদ্য সন্ধিয়া' },
+    name: { en: 'Gitali Kakati', as: 'গীতালী কাকতি' },
+    role: { en: 'Classical & Folk Vocalist', as: 'শাস্ত্ৰীয় আৰু লোক কণ্ঠশিল্পী' },
     highlight: {
-      en: 'Classic Bihu hits and exuberant audience call-and-response that anchored our pre-jubilee celebration.',
-      as: 'জনপ্ৰিয় বিহুগীত আৰু দৰ্শকৰ বিপুল সহাঁৰিৰে জীপাল হৈ উঠা এক ঐতিহাসিক বহাগ নিশা।',
+      en: 'Pure, resonant vocals carrying the warmth of Assamese heritage and lyrical Bohag melodies across the maidan.',
+      as: 'অসমীয়া সংগীতৰ মধুৰতা আৰু বহাগী সুৰৰ আৱেশেৰে দৰ্শকৰ হৃদয় চুই যোৱা পৰিৱেশন।',
     },
-    image: IMAGES.heroStage,
+    image: '/assets/aistudio/Img_6_1d7799e4.png',
     motif: 'xorai',
     tone: 'muga',
+  },
+  {
+    id: 'artist-7',
+    name: { en: 'Late Suman Mahanta', as: 'প্ৰয়াত সুমন মহন্ত' },
+    role: { en: 'In Loving Memory', as: 'শ্ৰদ্ধাৰে স্মৰণ' },
+    highlight: {
+      en: 'Remembered with deep affection and gratitude by the people of Matia for the unforgettable music and warmth shared on our stage.',
+      as: 'আমাৰ মঞ্চত বিলাই যোৱা চিৰস্মৰণীয় সুৰ আৰু মৰমৰ বাবে মাটিয়াবাসীয়ে সদায় শ্ৰদ্ধাৰে স্মৰণ কৰে।',
+    },
+    image: '/assets/aistudio/Img_7_e8581efa.jpg',
+    motif: 'xorai',
+    tone: 'stage',
+  },
+  {
+    id: 'artist-8',
+    name: { en: 'Barnali Kalita', as: 'বৰ্ণালী কলিতা' },
+    role: { en: 'Bihu & Folk Vocalist', as: 'বিহুগীতৰ কণ্ঠশিল্পী' },
+    highlight: {
+      en: 'Traditional Bihu songs and spirited folk cadences accompanied by local Goalpara dholiyas and pepa artists.',
+      as: 'গোৱালপাৰাৰ স্থানীয় ঢুলীয়া আৰু পেঁপাবাদ্যযন্ত্ৰীৰ সৈতে পৰম্পৰাগত বিহুগীতৰ মনমোহা পৰিৱেশন।',
+    },
+    image: '/assets/aistudio/Img_8_77f9fb09.jpg',
+    motif: 'kopou',
+    tone: 'crimson',
+  },
+  {
+    id: 'artist-9',
+    name: { en: 'Rohit Sonar', as: 'ৰোহিত সোণাৰ' },
+    role: { en: 'Stage Vocalist & Performer', as: 'মঞ্চ কণ্ঠশিল্পী' },
+    highlight: {
+      en: 'Dynamic live stage presence and crowd-favourite Assamese melodies lighting up our evening showcase.',
+      as: 'প্ৰাণৱন্ত মঞ্চ পৰিৱেশন আৰু জনপ্ৰিয় অসমীয়া গীতেৰে জিলিকি উঠা সাংস্কৃতিক সন্ধিয়া।',
+    },
+    image: '/assets/aistudio/Img_9_4e039f09.jpg',
+    motif: 'dhol',
+    tone: 'stage',
+  },
+  {
+    id: 'artist-10',
+    name: { en: 'Nirmali Das', as: 'নিৰ্মালী দাস' },
+    role: { en: 'Folk & Bihu Singer', as: 'লোক আৰু বিহু কণ্ঠশিল্পী' },
+    highlight: {
+      en: 'Heartfelt folk singing rooted in the living traditions of Assam, warmly applauded across generations.',
+      as: 'অসমৰ জীৱন্ত লোকপৰম্পৰাৰে সমৃদ্ধ হৃদয়স্পৰ্শী গীতেৰে সকলো প্ৰজন্মৰ মন জয় কৰা শিল্পী।',
+    },
+    image: '/assets/aistudio/Img_10_6bdea4dd.jpg',
+    motif: 'jaapi',
+    tone: 'muga',
+  },
+  {
+    id: 'artist-11',
+    name: { en: 'Simanta Sakhar', as: 'সীমান্ত শেখৰ' },
+    role: { en: 'Contemporary & Bihu Vocalist', as: 'আধুনিক আৰু বিহু কণ্ঠশিল্পী' },
+    highlight: {
+      en: 'Signature Bihu anthems and spirited stage rapport that turned the Matia cultural night into a joyous chorus.',
+      as: 'জনপ্ৰিয় বিহু সুৰ আৰু উৎসাহপূৰ্ণ মঞ্চ পৰিৱেশনেৰে মাটিয়াৰ নিশা উৎসৱমুখৰ কৰি তোলা শিল্পী।',
+    },
+    image: '/assets/aistudio/Img_11_670f009c.jpg',
+    motif: 'dhol',
+    tone: 'crimson',
+  },
+  {
+    id: 'artist-12',
+    name: { en: 'Arohan Bordaloi', as: 'আৰোহণ বৰদলৈ' },
+    role: { en: 'Assamese Vocalist', as: 'অসমীয়া কণ্ঠশিল্পী' },
+    highlight: {
+      en: 'Fresh lyrical energy and soulful live renditions celebrating the spirit of Bohag in Goalpara.',
+      as: 'গোৱালপাৰাৰ বহাগী পৰিৱেশত নতুন সুৰ আৰু প্ৰাণৱন্ত গীতৰ অনন্য পৰিৱেশন।',
+    },
+    image: '/assets/aistudio/Img_12_95b93342.jpg',
+    motif: 'jaapi',
+    tone: 'stage',
+  },
+  {
+    id: 'artist-13',
+    name: { en: 'Braza Kumar', as: 'ব্ৰজ কুমাৰ' },
+    role: { en: 'Folk & Stage Artist', as: 'লোক আৰু মঞ্চ শিল্পী' },
+    highlight: {
+      en: 'Memorable live performance bringing together classic folk motifs and festive Bihu celebration.',
+      as: 'পৰম্পৰাগত লোকসুৰ আৰু ৰঙালী বিহুৰ উল্লাসেৰে স্মৰণীয় মঞ্চ পৰিৱেশন।',
+    },
+    image: '/assets/aistudio/Img_13_724dc989.jpg',
+    motif: 'dhol',
+    tone: 'muga',
+  },
+  {
+    id: 'artist-14',
+    name: { en: 'Bobita Sarma', as: 'ববিতা শৰ্মা' },
+    role: { en: 'Bihu & Folk Vocalist', as: 'বিহু আৰু লোক কণ্ঠশিল্পী' },
+    highlight: {
+      en: 'Warm, expressive Assamese vocals and joyful Bihu numbers cherished by families across Matia.',
+      as: 'মধুৰ অসমীয়া কণ্ঠ আৰু আনন্দময় বিহুগীতেৰে মাটিয়াবাসীৰ মন জয় কৰা পৰিৱেশন।',
+    },
+    image: '/assets/aistudio/Img_14_b5f00826.jpg',
+    motif: 'kopou',
+    tone: 'crimson',
   },
 ];
 
@@ -374,10 +468,14 @@ export const UI_COPY = {
     headingPrefix: { en: 'The voices ', as: 'আমি আদৰা ' },
     headingItalic: { en: 'we have hosted', as: 'কণ্ঠসমূহ' },
     hint: {
-      en: 'Select any artist to read stage notes',
+      en: 'Hover or select any artist for stage notes',
       as: 'মঞ্চৰ স্মৃতি পঢ়িবলৈ যিকোনো শিল্পী বাছনি কৰক',
     },
-    editionLabel: { en: 'Edition', as: 'বৰ্ষ' },
+    andManyMore: { en: 'And Many More…', as: 'আৰু বহুতো…' },
+    andManyMoreNote: {
+      en: 'Alongside generations of Goalpariya folk singers, Husori troupes, and guest performers since 1971.',
+      as: '১৯৭১ চনৰ পৰা গোৱালপৰীয়া লোকশিল্পী, হুঁচৰি দল আৰু বহুতো প্ৰখ্যাত কণ্ঠশিল্পীয়ে আমাৰ মঞ্চ শুৱনি কৰিছে।',
+    },
   },
   moments: {
     chapterNum: { en: 'iii.', as: '৩.' },
@@ -414,6 +512,7 @@ export const UI_COPY = {
       as: 'মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনী',
     },
     place: { en: 'Matia, Goalpara, Assam', as: 'মাটিয়া, গোৱালপাৰা, অসম' },
+    established: { en: 'Est. 1971', as: 'স্থাপিত ১৯৭১' },
     lightMode: { en: 'Muga Paper', as: 'মুগা পোহৰ' },
     darkMode: { en: 'Night Stage', as: 'নিশাৰ মঞ্চ' },
   },

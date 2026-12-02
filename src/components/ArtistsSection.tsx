@@ -40,7 +40,7 @@ export function ArtistsSection({ lang }: { lang: Language }) {
   }, [hoveredArtist]);
 
   const computeClampedPos = (clientX: number, clientY: number) => {
-    const cardW = Math.min(window.innerWidth * 0.22, 260);
+    const cardW = Math.min(window.innerWidth * 0.22, 250);
     const cardH = cardW * (4 / 3);
     const pad = 20;
 
@@ -104,9 +104,6 @@ export function ArtistsSection({ lang }: { lang: Language }) {
     return lang === 'as' ? toAssameseDigits(raw) : raw;
   };
 
-  const formatYear = (y: number) =>
-    lang === 'as' ? toAssameseDigits(y) : String(y);
-
   const showFloatingPreview =
     hoveredArtist !== null && expandedId !== hoveredArtist.id;
 
@@ -162,18 +159,20 @@ export function ArtistsSection({ lang }: { lang: Language }) {
                   type="button"
                   onClick={() => setExpandedId(isExpanded ? null : artist.id)}
                   aria-expanded={isExpanded}
-                  className="group w-full text-left py-5 md:py-6 grid grid-cols-[44px_1fr_auto] md:grid-cols-[64px_1fr_auto] items-baseline gap-4 cursor-pointer focus-visible:outline-offset-[-2px]"
+                  className="group w-full text-left py-4 md:py-5 grid grid-cols-[40px_1fr_auto] md:grid-cols-[58px_1fr_auto] items-baseline gap-4 cursor-pointer focus-visible:outline-offset-[-2px]"
                 >
-                  <span className="font-editorial italic font-medium text-lg text-[var(--crimson)] tabular-nums">
+                  <span className="font-editorial italic font-medium text-base md:text-lg text-[var(--crimson)] tabular-nums">
                     {formatIdx(idx)}
                   </span>
 
-                  <span className="font-editorial font-medium text-[clamp(28px,4.8vw,74px)] leading-[1.04] transition-transform duration-300 ease-out group-hover:translate-x-3 group-hover:italic group-hover:text-[var(--crimson)]">
+                  <span className="font-editorial font-medium text-[clamp(24px,3.6vw,54px)] leading-[1.08] transition-transform duration-300 ease-out group-hover:translate-x-3 group-hover:italic group-hover:text-[var(--crimson)]">
                     {artist.name[lang]}
                   </span>
 
-                  <span className="inline-flex items-center gap-3 font-kicker text-[var(--mute)] tabular-nums shrink-0">
-                    <span>{formatYear(artist.year)}</span>
+                  <span className="inline-flex items-center gap-3 font-kicker text-[var(--mute)] shrink-0">
+                    <span className="hidden sm:inline max-w-[24ch] truncate text-right">
+                      {artist.role[lang]}
+                    </span>
                     <ChevronDown
                       className={`w-4 h-4 transition-transform duration-200 ${
                         isExpanded ? 'rotate-180 text-[var(--crimson)]' : ''
@@ -182,7 +181,7 @@ export function ArtistsSection({ lang }: { lang: Language }) {
                   </span>
                 </button>
 
-                {/* Inline Expandable Archival Stage Card (accessible for mobile, touch & keyboard) */}
+                {/* Inline Expandable Archival Stage Card (no years shown) */}
                 <AnimatePresence initial={false}>
                   {isExpanded && (
                     <motion.div
@@ -192,12 +191,12 @@ export function ArtistsSection({ lang }: { lang: Language }) {
                       transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
                       className="overflow-hidden"
                     >
-                      <div className="pb-7 pt-2 pl-[44px] md:pl-[64px] grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-6 items-start">
-                        <div className="aspect-[3/4] w-40 sm:w-full overflow-hidden border border-[var(--line)] bg-[var(--surface)]">
+                      <div className="pb-6 pt-2 pl-[40px] md:pl-[58px] grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-6 items-start">
+                        <div className="aspect-[3/4] w-36 sm:w-full overflow-hidden border border-[var(--line)] bg-[var(--surface)]">
                           {!imgBroken ? (
                             <img
                               src={artist.image}
-                              alt={`${artist.name.en} performing at Matia Rongali Bihu`}
+                              alt={`${artist.name.en} at Matia Rongali Bihu`}
                               referrerPolicy="no-referrer"
                               onError={() =>
                                 setFailedImages((prev) => ({
@@ -212,20 +211,15 @@ export function ArtistsSection({ lang }: { lang: Language }) {
                               motif={artist.motif}
                               tone={artist.tone}
                               title={artist.name[lang]}
-                              subtitle={formatYear(artist.year)}
+                              subtitle={artist.role[lang]}
                             />
                           )}
                         </div>
 
-                        <div className="space-y-2.5 max-w-xl">
-                          <div className="font-kicker text-[var(--crimson)] flex flex-wrap items-center gap-2">
-                            <span>{artist.role[lang]}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">
-                              {UI_COPY.artists.editionLabel[lang]}{' '}
-                              {formatYear(artist.year)}
-                            </span>
-                          </div>
+                        <div className="space-y-2 max-w-xl">
+                          <p className="font-kicker text-[var(--crimson)]">
+                            {artist.role[lang]}
+                          </p>
                           <p className="text-[var(--ink)]/85 leading-relaxed">
                             {artist.highlight[lang]}
                           </p>
@@ -237,6 +231,16 @@ export function ArtistsSection({ lang }: { lang: Language }) {
               </div>
             );
           })}
+
+          {/* Closing Editorial Tribute Line: "And Many More…" */}
+          <div className="py-7 md:py-9 pl-[40px] md:pl-[58px] flex flex-col sm:flex-row sm:items-baseline justify-between gap-3 border-b border-[var(--line-strong)]">
+            <p className="font-editorial italic font-medium text-[clamp(26px,3.2vw,46px)] leading-tight text-[var(--crimson)]">
+              {UI_COPY.artists.andManyMore[lang]}
+            </p>
+            <p className="text-sm text-[var(--mute)] max-w-md sm:text-right leading-relaxed">
+              {UI_COPY.artists.andManyMoreNote[lang]}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -245,7 +249,7 @@ export function ArtistsSection({ lang }: { lang: Language }) {
         style={{
           x: springX,
           y: springY,
-          width: 'min(22vw, 260px)',
+          width: 'min(22vw, 250px)',
         }}
         className="fixed left-0 top-0 z-40 pointer-events-none"
       >
@@ -277,7 +281,7 @@ export function ArtistsSection({ lang }: { lang: Language }) {
                   motif={hoveredArtist.motif}
                   tone={hoveredArtist.tone}
                   title={hoveredArtist.name[lang]}
-                  subtitle={formatYear(hoveredArtist.year)}
+                  subtitle={hoveredArtist.role[lang]}
                 />
               )}
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#110807]/90 via-[#110807]/45 to-transparent p-3.5 text-[#efe5ce]">
