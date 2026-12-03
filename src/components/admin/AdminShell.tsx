@@ -32,6 +32,8 @@ import { RevisionsPanel } from './RevisionsPanel';
 import { SettingsTab } from './SettingsTab';
 import { SocialTab } from './SocialTab';
 import { UsersTab } from './UsersTab';
+import { VercelFirebaseGuide } from './VercelFirebaseGuide';
+import { activeFirebaseConfig } from '../../firebase';
 
 interface AdminShellProps {
   onExitToPublic: () => void;
@@ -98,6 +100,7 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
   const [publishError, setPublishError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [showSetupGuide, setShowSetupGuide] = useState<boolean>(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -154,12 +157,20 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
   }
 
   if (!user) {
+    const isUnauthorizedDomain = Boolean(
+      authError && authError.includes('auth/unauthorized-domain')
+    );
+
     return (
       <div
         style={{ ...themeVars, ...fontStack }}
         className="min-h-screen flex items-center justify-center bg-[var(--adm-bg)] text-[var(--adm-ink)] p-6"
       >
-        <div className="w-full max-w-md rounded-2xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-8 shadow-sm space-y-6">
+        <div
+          className={`w-full ${
+            showSetupGuide || isUnauthorizedDomain ? 'max-w-2xl' : 'max-w-md'
+          } rounded-2xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-8 shadow-sm space-y-6 transition-all`}
+        >
           <div className="space-y-1.5">
             <p className="font-mono text-[11px] uppercase tracking-widest text-[var(--adm-muted)]">
               Matia Anchalik Rongali Bihu Sanmilani CMS
@@ -171,9 +182,14 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
           </div>
 
           {authError && (
-            <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600">
-              {authError}
-            </p>
+            <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-400 space-y-1">
+              <p className="font-semibold">{authError}</p>
+              {authError.includes('auth/unauthorized-domain') && (
+                <p className="text-[11px]">
+                  This domain (<code className="font-mono">{typeof window !== 'undefined' ? window.location.hostname : ''}</code>) is not authorized in the currently connected Firebase project (<code className="font-mono">{activeFirebaseConfig.projectId}</code>). Follow the quick setup guide below to connect your Firebase project or authorize this domain.
+                </p>
+              )}
+            </div>
           )}
 
           <button
@@ -183,13 +199,36 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
               try {
                 await signInWithGoogle();
               } catch (err) {
-                setAuthError(err instanceof Error ? err.message : 'Google sign-in was cancelled.');
+                const msg = err instanceof Error ? err.message : 'Google sign-in was cancelled.';
+                setAuthError(msg);
+                if (msg.includes('auth/unauthorized-domain')) {
+                  setShowSetupGuide(true);
+                }
               }
             }}
             className="w-full rounded-xl bg-[var(--adm-accent)] px-4 py-3 text-sm font-medium text-[var(--adm-accent-fg)] hover:opacity-90 transition-opacity cursor-pointer"
           >
             Continue with Google
           </button>
+
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => setShowSetupGuide((prev) => !prev)}
+              className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs font-medium text-[var(--adm-muted)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-2)] transition-colors cursor-pointer"
+            >
+              {showSetupGuide
+                ? 'Hide Vercel & Firebase Setup Guide'
+                : 'Deploying on Vercel? Open Firebase Setup & Domain Guide'}
+            </button>
+
+            {showSetupGuide && (
+              <VercelFirebaseGuide
+                isUnauthorizedDomainError={isUnauthorizedDomain}
+                onToast={showToast}
+              />
+            )}
+          </div>
 
           <div className="border-t border-[var(--adm-border)] pt-4 flex items-center justify-between">
             <button
