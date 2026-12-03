@@ -1,0 +1,249 @@
+{
+  "entities": {
+    "SiteState": {
+      "title": "SiteState",
+      "description": "Global CMS site configuration for published or draft state including hero, story, theme appearance, navigation, sections, social links, UPI settings, announcements, and feature toggles.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "number", "description": "Schema version number" },
+        "brand": { "type": "object", "description": "Localized brand name { en, as }" },
+        "logoUrl": { "type": "string", "maxLength": 600000, "description": "Official Sanmilani crest logo URL or compressed data URI" },
+        "hero": { "type": "object", "description": "Hero calligraphy lines, location, countdown date/labels, background image, and visibility toggles" },
+        "story": { "type": "object", "description": "Story narrative copy, featured image, figure caption, and stats array" },
+        "artistsSection": { "type": "object", "description": "Artists chapter labels and And Many More closing note" },
+        "momentsSection": { "type": "object", "description": "Archive chapter labels and Instagram Reels section headings" },
+        "committeeSection": { "type": "object", "description": "Committee chapter heading and subtitle" },
+        "footer": { "type": "object", "description": "Footer heading, kicker, colophon, and copyright text" },
+        "appearance": { "type": "object", "description": "Customizable light/dark theme colors, typography preset, and feature flags" },
+        "navigation": { "type": "array", "description": "Ordered navigation items with localized labels, href, and visible flag" },
+        "sections": { "type": "array", "description": "Ordered homepage section visibility and layout controls" },
+        "socialPlatforms": { "type": "array", "description": "Configurable social media platforms (Instagram, WhatsApp, YouTube, Facebook, etc.)" },
+        "donation": { "type": "object", "description": "UPI ID, payee name, suggested amounts, and bilingual modal copy" },
+        "announcementBar": { "type": "object", "description": "Top announcement banner settings" },
+        "promoPopup": { "type": "object", "description": "Promotional popup modal settings" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update" },
+        "updatedBy": { "type": "string", "maxLength": 128, "description": "UID of admin who last updated this state" },
+        "updatedByEmail": { "type": "string", "maxLength": 200, "description": "Email of admin who last updated this state" }
+      },
+      "required": ["version", "brand", "hero", "story", "appearance", "navigation", "sections", "socialPlatforms", "donation", "updatedAt", "updatedBy"]
+    },
+    "CmsArtist": {
+      "title": "CmsArtist",
+      "description": "Hosted Assamese singer or performer entry displayed in the Artists roster and Hero marquee.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "object", "description": "Localized name { en, as }" },
+        "role": { "type": "object", "description": "Localized stage role { en, as }" },
+        "highlight": { "type": "object", "description": "Localized stage memory { en, as }" },
+        "image": { "type": "string", "maxLength": 600000, "description": "Portrait URL or media library reference" },
+        "motif": { "type": "string", "enum": ["dhol", "jaapi", "kopou", "xorai"] },
+        "tone": { "type": "string", "enum": ["muga", "crimson", "stage"] },
+        "status": { "type": "string", "enum": ["published", "draft", "archived"] },
+        "visible": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["name", "role", "highlight", "motif", "tone", "status", "visible", "order", "updatedAt", "updatedBy"]
+    },
+    "CmsReel": {
+      "title": "CmsReel",
+      "description": "Instagram Reel or embedded social post displayed in the horizontal Reels carousel.",
+      "type": "object",
+      "properties": {
+        "shortcode": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "url": { "type": "string", "maxLength": 500 },
+        "platform": { "type": "string", "enum": ["instagram", "youtube", "facebook"] },
+        "caption": { "type": "object", "description": "Localized caption { en, as }" },
+        "fallbackImage": { "type": "string", "maxLength": 600000 },
+        "status": { "type": "string", "enum": ["published", "draft", "archived"] },
+        "visible": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["shortcode", "url", "platform", "caption", "status", "visible", "order", "updatedAt", "updatedBy"]
+    },
+    "CmsMoment": {
+      "title": "CmsMoment",
+      "description": "Archival festival photograph or cultural plate in the Moments gallery.",
+      "type": "object",
+      "properties": {
+        "frameNo": { "type": "string", "maxLength": 16 },
+        "caption": { "type": "object", "description": "Localized caption { en, as }" },
+        "location": { "type": "object", "description": "Localized location { en, as }" },
+        "year": { "type": "number" },
+        "aspectRatio": { "type": "string", "maxLength": 20 },
+        "layoutSpan": { "type": "string", "maxLength": 80 },
+        "image": { "type": "string", "maxLength": 600000 },
+        "motif": { "type": "string", "enum": ["dhol", "jaapi", "kopou", "xorai"] },
+        "tone": { "type": "string", "enum": ["muga", "crimson", "stage"] },
+        "status": { "type": "string", "enum": ["published", "draft", "archived"] },
+        "visible": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["frameNo", "caption", "location", "year", "aspectRatio", "layoutSpan", "tone", "status", "visible", "order", "updatedAt", "updatedBy"]
+    },
+    "CmsCommitteeMember": {
+      "title": "CmsCommitteeMember",
+      "description": "Organizing committee member entry.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "object", "description": "Localized name { en, as }" },
+        "role": { "type": "object", "description": "Localized role { en, as }" },
+        "wing": { "type": "object", "description": "Localized committee wing { en, as }" },
+        "status": { "type": "string", "enum": ["published", "draft", "archived"] },
+        "visible": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["name", "role", "wing", "status", "visible", "order", "updatedAt", "updatedBy"]
+    },
+    "CmsCustomBlock": {
+      "title": "CmsCustomBlock",
+      "description": "Admin-created bilingual content block, notice, or announcement section rendered dynamically on the site.",
+      "type": "object",
+      "properties": {
+        "kicker": { "type": "object", "description": "Localized kicker { en, as }" },
+        "title": { "type": "object", "description": "Localized heading { en, as }" },
+        "body": { "type": "object", "description": "Localized body text { en, as }" },
+        "ctaLabel": { "type": "object", "description": "Optional CTA label { en, as }" },
+        "ctaUrl": { "type": "string", "maxLength": 500 },
+        "image": { "type": "string", "maxLength": 600000 },
+        "status": { "type": "string", "enum": ["published", "draft", "archived"] },
+        "visible": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["kicker", "title", "body", "status", "visible", "order", "updatedAt", "updatedBy"]
+    },
+    "CmsMediaAsset": {
+      "title": "CmsMediaAsset",
+      "description": "Uploaded, cropped, or external image/video asset managed in the Media Library.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "mediaType": { "type": "string", "enum": ["image", "video"] },
+        "category": { "type": "string", "enum": ["hero", "artists", "moments", "banners", "general"] },
+        "url": { "type": "string", "maxLength": 600000 },
+        "alt": { "type": "string", "maxLength": 240 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "uploadedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["name", "mediaType", "category", "url", "alt", "createdAt", "uploadedBy"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized CMS staff member with RBAC role (PII-isolated to admins and self).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "editor"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdAt", "updatedAt", "updatedBy"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "Pre-authorized Google email invite allowing committee members to activate their assigned RBAC role upon first sign-in.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "editor"] },
+        "active": { "type": "boolean" },
+        "invitedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "active", "invitedBy", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable append-only admin audit log entry.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 64 },
+        "module": { "type": "string", "maxLength": 64 },
+        "targetTitle": { "type": "string", "maxLength": 200 },
+        "details": { "type": "string", "maxLength": 500 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorRole": { "type": "string", "enum": ["super_admin", "admin", "editor"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "module", "targetTitle", "details", "actorUid", "actorEmail", "actorRole", "timestamp"]
+    },
+    "SiteRevision": {
+      "title": "SiteRevision",
+      "description": "Timestamped published site configuration snapshot enabling rollback.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "maxLength": 160 },
+        "snapshot": { "type": "object" },
+        "publishedBy": { "type": "string", "maxLength": 128 },
+        "publishedByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "snapshot", "publishedBy", "publishedByEmail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/site_state/{docId}": {
+      "schema": { "$ref": "#/entities/SiteState" },
+      "description": "Stores 'published' (publicly readable live site state) and 'draft' (admin-only editable draft state)."
+    },
+    "/cms_artists/{itemId}": {
+      "schema": { "$ref": "#/entities/CmsArtist" },
+      "description": "Hosted singers and stage performers managed via CMS."
+    },
+    "/cms_reels/{itemId}": {
+      "schema": { "$ref": "#/entities/CmsReel" },
+      "description": "Instagram Reels and embedded social posts managed via CMS."
+    },
+    "/cms_moments/{itemId}": {
+      "schema": { "$ref": "#/entities/CmsMoment" },
+      "description": "Archival festival moments managed via CMS."
+    },
+    "/cms_committee/{itemId}": {
+      "schema": { "$ref": "#/entities/CmsCommitteeMember" },
+      "description": "Organizing committee members managed via CMS."
+    },
+    "/cms_blocks/{itemId}": {
+      "schema": { "$ref": "#/entities/CmsCustomBlock" },
+      "description": "Admin-created custom bilingual content blocks."
+    },
+    "/cms_media/{mediaId}": {
+      "schema": { "$ref": "#/entities/CmsMediaAsset" },
+      "description": "Uploaded, cropped, and external media assets."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized staff accounts and RBAC roles (PII-isolated)."
+    },
+    "/admin_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/AdminInvite" },
+      "description": "Pre-authorized committee email invitations for role activation."
+    },
+    "/cms_activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable append-only audit trail of admin actions."
+    },
+    "/cms_revisions/{revisionId}": {
+      "schema": { "$ref": "#/entities/SiteRevision" },
+      "description": "Published configuration snapshots for version history and rollback."
+    }
+  }
+}

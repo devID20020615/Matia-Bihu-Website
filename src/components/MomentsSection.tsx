@@ -8,6 +8,7 @@ import {
   toAssameseDigits,
 } from '../data/festivalData';
 import { CulturalArchivalPlate } from './AssameseAnimations';
+import { InstagramReelsCarousel } from './InstagramReelsCarousel';
 
 export function MomentsSection({ lang }: { lang: Language }) {
   const prefersReduced = useReducedMotion();
@@ -75,8 +76,8 @@ export function MomentsSection({ lang }: { lang: Language }) {
         </p>
       </div>
 
-      {/* Gallery Column */}
-      <div>
+      {/* Gallery Column — min-w-0 prevents horizontal Reels carousel from blowing out grid bounds */}
+      <div className="min-w-0 w-full">
         <motion.h2
           initial={prefersReduced ? false : { opacity: 0, y: 24 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -90,7 +91,16 @@ export function MomentsSection({ lang }: { lang: Language }) {
           </em>
         </motion.h2>
 
-        {/* Bilingual Year Filter Underline Bar */}
+        {/* Live Instagram Reels Carousel right above the Moments photo gallery */}
+        <InstagramReelsCarousel lang={lang} />
+
+        {/* Photographic Archive Sub-header & Bilingual Year Filter Underline Bar */}
+        <div className="mb-4">
+          <h3 className="font-editorial italic font-medium text-2xl sm:text-3xl text-[var(--ink)]">
+            {UI_COPY.moments.stillsHeading[lang]}
+          </h3>
+        </div>
+
         <div
           role="tablist"
           aria-label="Filter archive by year"

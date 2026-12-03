@@ -137,6 +137,15 @@ html[lang="as"] .font-kicker {
   animation-play-state: paused;
 }
 
+/* Hide native scrollbar on horizontal Reels rail while keeping swipe/wheel scroll */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Focus visibility */
 :focus-visible {
   outline: 2px solid var(--crimson);

@@ -28,6 +28,14 @@ export interface MomentEntry {
   tone: 'muga' | 'crimson' | 'stage';
 }
 
+export interface InstagramReelEntry {
+  id: string;
+  shortcode: string;
+  url: string;
+  caption: LocalizedText;
+  fallbackImage: string;
+}
+
 export interface CommitteeMember {
   id: string;
   name: LocalizedText;
@@ -264,6 +272,59 @@ export const ARTISTS: ArtistEntry[] = [
   },
 ];
 
+export const INSTAGRAM_REELS: InstagramReelEntry[] = [
+  {
+    id: 'reel-1',
+    shortcode: 'C6ImeXdyb7_',
+    url: 'https://www.instagram.com/p/C6ImeXdyb7_/',
+    caption: {
+      en: 'Papon live on stage — an unforgettable Rongali Bihu night in Matia',
+      as: 'মাটিয়াৰ মঞ্চত পাপন — এক অবিস্মৰণীয় ৰঙালী বিহু সন্ধিয়া',
+    },
+    fallbackImage: IMAGES.singerStageNight,
+  },
+  {
+    id: 'reel-2',
+    shortcode: 'C6IwWMGy2uL',
+    url: 'https://www.instagram.com/p/C6IwWMGy2uL/',
+    caption: {
+      en: 'Papon’s performance perfection & the sea of lights at Matia',
+      as: 'পাপনৰ অনবদ্য পৰিৱেশন আৰু মাটিয়াৰ দৰ্শকৰ বিপুল উচ্ছ্বাস',
+    },
+    fallbackImage: IMAGES.mainStageCrowd,
+  },
+  {
+    id: 'reel-3',
+    shortcode: 'C6JHLttJK3A',
+    url: 'https://www.instagram.com/p/C6JHLttJK3A/',
+    caption: {
+      en: 'Sonali Jayanti — Matia Anchalik Rongali Bihu Bohagi Utsav procession',
+      as: 'সোণালী জয়ন্তী — মাটিয়া আঞ্চলিক ৰঙালী বিহু বহাগী উৎসৱৰ শোভাযাত্ৰা',
+    },
+    fallbackImage: IMAGES.communityBackstage,
+  },
+  {
+    id: 'reel-4',
+    shortcode: 'Crp3M_-JZiJ',
+    url: 'https://www.instagram.com/p/Crp3M_-JZiJ/',
+    caption: {
+      en: 'Live vocal night celebrating Bohag on the Matia Bihu stage',
+      as: 'মাটিয়া বিহু মঞ্চত বহাগী সংগীত সন্ধিয়াৰ প্ৰাণৱন্ত পৰিৱেশন',
+    },
+    fallbackImage: IMAGES.dancerMugaKopou,
+  },
+  {
+    id: 'reel-5',
+    shortcode: 'DXg8cjTgZH6',
+    url: 'https://www.instagram.com/p/DXg8cjTgZH6/',
+    caption: {
+      en: 'Traditional Bihu dance, dhol & crimson gamosa on our open stage',
+      as: 'মুকলি মঞ্চত ঢোল, ফুলাম গামোচা আৰু পৰম্পৰাগত বিহু নৃত্য',
+    },
+    fallbackImage: IMAGES.husoriDholPepa,
+  },
+];
+
 export const MOMENTS: MomentEntry[] = [
   {
     id: 'moment-1',
@@ -488,6 +549,13 @@ export const UI_COPY = {
     closeLightbox: { en: 'Close', as: 'বন্ধ কৰক' },
     previousPhoto: { en: 'Previous photograph', as: 'পূৰ্বৰ ছবি' },
     nextPhoto: { en: 'Next photograph', as: 'পৰৱৰ্তী ছবি' },
+    reelsTitle: { en: 'Reels from the stage', as: 'মঞ্চৰ ৰীলছ্' },
+    reelsBadge: { en: 'Reels', as: 'ৰীলছ্' },
+    reelsHandle: '@matiaanchalikrongalibihu',
+    openOnInstagram: { en: 'Open on Instagram', as: 'ইনষ্টাগ্ৰামত চাওক' },
+    scrollPrevReels: { en: 'Scroll previous reels', as: 'পূৰ্বৰ ৰীলছ্ চাওক' },
+    scrollNextReels: { en: 'Scroll next reels', as: 'পৰৱৰ্তী ৰীলছ্ চাওক' },
+    stillsHeading: { en: 'Photographic archive', as: 'আলোকচিত্ৰ সংগ্ৰহ' },
   },
   committee: {
     chapterNum: { en: 'iv.', as: '৪.' },

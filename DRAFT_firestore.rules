@@ -1,0 +1,633 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===== Global Hardened Primitives =====
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 200 && id.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidLocalizedText(obj, maxLen) {
+      return obj is map
+        && obj.keys().hasAll(['en', 'as'])
+        && obj.keys().hasOnly(['en', 'as'])
+        && obj.en is string && obj.en.size() <= maxLen
+        && obj.as is string && obj.as.size() <= maxLen;
+    }
+
+    function isValidStatus(status) {
+      return status is string && status in ['published', 'draft', 'archived'];
+    }
+
+    function isValidMotif(motif) {
+      return motif is string && motif in ['dhol', 'jaapi', 'kopou', 'xorai'];
+    }
+
+    function isValidTone(tone) {
+      return tone is string && tone in ['muga', 'crimson', 'stage'];
+    }
+
+    function isValidRole(role) {
+      return role is string && role in ['super_admin', 'admin', 'editor'];
+    }
+
+    // Bootstrapped primary owner (strictly requires verified email)
+    function isBootstrappedOwner() {
+      return isVerified() && request.auth.token.email == 'nickdevdsx@gmail.com';
+    }
+
+    function hasAdminDoc() {
+      return isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminDoc() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    function isActiveStaff() {
+      return isBootstrappedOwner() || (hasAdminDoc() && adminDoc().active == true);
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedOwner() || (hasAdminDoc() && adminDoc().active == true && adminDoc().role == 'super_admin');
+    }
+
+    function isAdminOrHigher() {
+      return isBootstrappedOwner() || (hasAdminDoc() && adminDoc().active == true && adminDoc().role in ['super_admin', 'admin']);
+    }
+
+    // ===== Entity Validation Blueprints (Anti-Update-Gap) =====
+
+    function isValidSiteState(data) {
+      return data is map
+        && data.keys().hasAll([
+          'version', 'brand', 'logoUrl', 'hero', 'story',
+          'artistsSection', 'momentsSection', 'committeeSection', 'footer',
+          'appearance', 'navigation', 'sections', 'socialPlatforms',
+          'donation', 'announcementBar', 'promoPopup',
+          'updatedAt', 'updatedBy', 'updatedByEmail'
+        ])
+        && data.keys().hasOnly([
+          'version', 'brand', 'logoUrl', 'hero', 'story',
+          'artistsSection', 'momentsSection', 'committeeSection', 'footer',
+          'appearance', 'navigation', 'sections', 'socialPlatforms',
+          'donation', 'announcementBar', 'promoPopup',
+          'updatedAt', 'updatedBy', 'updatedByEmail'
+        ])
+        && data.version is number && data.version >= 1 && data.version <= 1000
+        && isValidLocalizedText(data.brand, 120)
+        && data.logoUrl is string && data.logoUrl.size() <= 600000
+        && data.hero is map
+        && data.story is map
+        && data.artistsSection is map
+        && data.momentsSection is map
+        && data.committeeSection is map
+        && data.footer is map
+        && data.appearance is map
+        && data.navigation is list && data.navigation.size() <= 16
+        && data.sections is list && data.sections.size() <= 20
+        && data.socialPlatforms is list && data.socialPlatforms.size() <= 16
+        && data.donation is map
+        && data.announcementBar is map
+        && data.promoPopup is map
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid
+        && data.updatedByEmail is string && data.updatedByEmail.size() <= 200;
+    }
+
+    function isValidArtist(data) {
+      return data is map
+        && data.keys().hasAll([
+          'name', 'role', 'highlight', 'image', 'motif', 'tone',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'name', 'role', 'highlight', 'image', 'motif', 'tone',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && isValidLocalizedText(data.name, 140)
+        && isValidLocalizedText(data.role, 160)
+        && isValidLocalizedText(data.highlight, 600)
+        && data.image is string && data.image.size() <= 600000
+        && isValidMotif(data.motif)
+        && isValidTone(data.tone)
+        && isValidStatus(data.status)
+        && data.visible is bool
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidReel(data) {
+      return data is map
+        && data.keys().hasAll([
+          'shortcode', 'url', 'platform', 'caption', 'fallbackImage',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'shortcode', 'url', 'platform', 'caption', 'fallbackImage',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && data.shortcode is string && data.shortcode.size() <= 64
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 500
+        && data.platform is string && data.platform in ['instagram', 'youtube', 'facebook']
+        && isValidLocalizedText(data.caption, 400)
+        && data.fallbackImage is string && data.fallbackImage.size() <= 600000
+        && isValidStatus(data.status)
+        && data.visible is bool
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidMoment(data) {
+      return data is map
+        && data.keys().hasAll([
+          'frameNo', 'caption', 'location', 'year', 'aspectRatio', 'layoutSpan',
+          'image', 'motif', 'tone', 'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'frameNo', 'caption', 'location', 'year', 'aspectRatio', 'layoutSpan',
+          'image', 'motif', 'tone', 'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && data.frameNo is string && data.frameNo.size() >= 1 && data.frameNo.size() <= 16
+        && isValidLocalizedText(data.caption, 360)
+        && isValidLocalizedText(data.location, 180)
+        && data.year is number && data.year >= 1971 && data.year <= 2100
+        && data.aspectRatio is string && data.aspectRatio.size() >= 1 && data.aspectRatio.size() <= 20
+        && data.layoutSpan is string && data.layoutSpan.size() >= 1 && data.layoutSpan.size() <= 80
+        && data.image is string && data.image.size() <= 600000
+        && isValidMotif(data.motif)
+        && isValidTone(data.tone)
+        && isValidStatus(data.status)
+        && data.visible is bool
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidCommittee(data) {
+      return data is map
+        && data.keys().hasAll([
+          'name', 'role', 'wing', 'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'name', 'role', 'wing', 'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && isValidLocalizedText(data.name, 140)
+        && isValidLocalizedText(data.role, 140)
+        && isValidLocalizedText(data.wing, 180)
+        && isValidStatus(data.status)
+        && data.visible is bool
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidBlock(data) {
+      return data is map
+        && data.keys().hasAll([
+          'kicker', 'title', 'body', 'ctaLabel', 'ctaUrl', 'image',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'kicker', 'title', 'body', 'ctaLabel', 'ctaUrl', 'image',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && isValidLocalizedText(data.kicker, 120)
+        && isValidLocalizedText(data.title, 200)
+        && isValidLocalizedText(data.body, 2000)
+        && isValidLocalizedText(data.ctaLabel, 80)
+        && data.ctaUrl is string && data.ctaUrl.size() <= 500
+        && data.image is string && data.image.size() <= 600000
+        && isValidStatus(data.status)
+        && data.visible is bool
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidMedia(data) {
+      return data is map
+        && data.keys().hasAll([
+          'name', 'mediaType', 'category', 'url', 'alt',
+          'width', 'height', 'sizeBytes', 'createdAt', 'uploadedBy'
+        ])
+        && data.keys().hasOnly([
+          'name', 'mediaType', 'category', 'url', 'alt',
+          'width', 'height', 'sizeBytes', 'createdAt', 'uploadedBy'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.mediaType is string && data.mediaType in ['image', 'video']
+        && data.category is string && data.category in ['hero', 'artists', 'moments', 'banners', 'general']
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 600000
+        && data.alt is string && data.alt.size() <= 240
+        && data.width is number && data.width >= 0 && data.width <= 12000
+        && data.height is number && data.height >= 0 && data.height <= 12000
+        && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 650000
+        && data.uploadedBy is string && data.uploadedBy.size() <= 128;
+    }
+
+    function isValidAdminUser(data) {
+      return data is map
+        && data.keys().hasAll([
+          'uid', 'email', 'displayName', 'photoUrl', 'role', 'active',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoUrl', 'role', 'active',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.photoUrl is string && data.photoUrl.size() <= 500
+        && isValidRole(data.role)
+        && data.active is bool
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidAdminInvite(data) {
+      return data is map
+        && data.keys().hasAll(['email', 'displayName', 'role', 'active', 'invitedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'active', 'invitedBy', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && data.active is bool
+        && data.invitedBy == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function isValidActivityLog(data) {
+      return data is map
+        && data.keys().hasAll([
+          'action', 'module', 'targetTitle', 'details',
+          'actorUid', 'actorEmail', 'actorRole', 'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'action', 'module', 'targetTitle', 'details',
+          'actorUid', 'actorEmail', 'actorRole', 'timestamp'
+        ])
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 64
+        && data.module is string && data.module.size() >= 1 && data.module.size() <= 64
+        && data.targetTitle is string && data.targetTitle.size() >= 1 && data.targetTitle.size() <= 200
+        && data.details is string && data.details.size() <= 500
+        && data.actorUid == request.auth.uid
+        && data.actorEmail is string && data.actorEmail.size() <= 200
+        && isValidRole(data.actorRole)
+        && data.timestamp == request.time;
+    }
+
+    function isValidRevision(data) {
+      return data is map
+        && data.keys().hasAll(['label', 'snapshot', 'publishedBy', 'publishedByEmail', 'createdAt'])
+        && data.keys().hasOnly(['label', 'snapshot', 'publishedBy', 'publishedByEmail', 'createdAt'])
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.snapshot is map
+        && data.publishedBy == request.auth.uid
+        && data.publishedByEmail is string && data.publishedByEmail.size() <= 200
+        && data.createdAt == request.time;
+    }
+
+    // ===== Startup Connection Test Document =====
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // ===== Global Site State (published vs draft) =====
+    match /site_state/{docId} {
+      allow get: if (docId == 'published') || (docId == 'draft' && isActiveStaff());
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidSiteState(incoming())
+        && (
+          (docId == 'draft' && isActiveStaff()) ||
+          (docId == 'published' && isAdminOrHigher())
+        );
+
+      allow update: if isVerified()
+        && isValidSiteState(incoming())
+        && (
+          (docId == 'draft' && isActiveStaff() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'version', 'brand', 'logoUrl', 'hero', 'story',
+            'artistsSection', 'momentsSection', 'committeeSection', 'footer',
+            'appearance', 'navigation', 'sections', 'socialPlatforms',
+            'donation', 'announcementBar', 'promoPopup',
+            'updatedAt', 'updatedBy', 'updatedByEmail'
+          ])) ||
+          (docId == 'published' && isAdminOrHigher() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'version', 'brand', 'logoUrl', 'hero', 'story',
+            'artistsSection', 'momentsSection', 'committeeSection', 'footer',
+            'appearance', 'navigation', 'sections', 'socialPlatforms',
+            'donation', 'announcementBar', 'promoPopup',
+            'updatedAt', 'updatedBy', 'updatedByEmail'
+          ]))
+        );
+
+      allow delete: if false;
+    }
+
+    // ===== CMS Artists =====
+    match /cms_artists/{itemId} {
+      allow get: if isValidId(itemId) && (
+        (existing().status == 'published' && existing().visible == true) ||
+        isActiveStaff()
+      );
+      allow list: if (resource.data.status == 'published' && resource.data.visible == true) || isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidArtist(incoming())
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft')
+        );
+
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidArtist(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'role', 'highlight', 'image', 'motif', 'tone',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft' && existing().status == 'draft')
+        );
+
+      allow delete: if isVerified() && isValidId(itemId) && isAdminOrHigher();
+    }
+
+    // ===== CMS Reels =====
+    match /cms_reels/{itemId} {
+      allow get: if isValidId(itemId) && (
+        (existing().status == 'published' && existing().visible == true) ||
+        isActiveStaff()
+      );
+      allow list: if (resource.data.status == 'published' && resource.data.visible == true) || isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidReel(incoming())
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft')
+        );
+
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidReel(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'shortcode', 'url', 'platform', 'caption', 'fallbackImage',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft' && existing().status == 'draft')
+        );
+
+      allow delete: if isVerified() && isValidId(itemId) && isAdminOrHigher();
+    }
+
+    // ===== CMS Moments =====
+    match /cms_moments/{itemId} {
+      allow get: if isValidId(itemId) && (
+        (existing().status == 'published' && existing().visible == true) ||
+        isActiveStaff()
+      );
+      allow list: if (resource.data.status == 'published' && resource.data.visible == true) || isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidMoment(incoming())
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft')
+        );
+
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidMoment(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'frameNo', 'caption', 'location', 'year', 'aspectRatio', 'layoutSpan',
+          'image', 'motif', 'tone', 'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft' && existing().status == 'draft')
+        );
+
+      allow delete: if isVerified() && isValidId(itemId) && isAdminOrHigher();
+    }
+
+    // ===== CMS Committee =====
+    match /cms_committee/{itemId} {
+      allow get: if isValidId(itemId) && (
+        (existing().status == 'published' && existing().visible == true) ||
+        isActiveStaff()
+      );
+      allow list: if (resource.data.status == 'published' && resource.data.visible == true) || isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidCommittee(incoming())
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft')
+        );
+
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidCommittee(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'role', 'wing', 'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft' && existing().status == 'draft')
+        );
+
+      allow delete: if isVerified() && isValidId(itemId) && isAdminOrHigher();
+    }
+
+    // ===== CMS Custom Content Blocks =====
+    match /cms_blocks/{itemId} {
+      allow get: if isValidId(itemId) && (
+        (existing().status == 'published' && existing().visible == true) ||
+        isActiveStaff()
+      );
+      allow list: if (resource.data.status == 'published' && resource.data.visible == true) || isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidBlock(incoming())
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft')
+        );
+
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidBlock(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'kicker', 'title', 'body', 'ctaLabel', 'ctaUrl', 'image',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft' && existing().status == 'draft')
+        );
+
+      allow delete: if isVerified() && isValidId(itemId) && isAdminOrHigher();
+    }
+
+    // ===== CMS Media Library =====
+    match /cms_media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidId(mediaId)
+        && isValidMedia(incoming())
+        && incoming().createdAt == request.time
+        && incoming().uploadedBy == request.auth.uid
+        && isActiveStaff();
+
+      allow update: if isVerified()
+        && isValidId(mediaId)
+        && isValidMedia(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().uploadedBy == existing().uploadedBy
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'url', 'alt', 'width', 'height', 'sizeBytes'
+        ])
+        && isActiveStaff();
+
+      allow delete: if isVerified() && isValidId(mediaId) && isAdminOrHigher();
+    }
+
+    // ===== Admin Users (PII-Isolated RBAC) =====
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerified() && (
+        request.auth.uid == adminId || isActiveStaff()
+      );
+      allow list: if isActiveStaff();
+
+      // Super admin can register/create, OR bootstrapped owner can self-initialize,
+      // OR a pre-invited verified user can self-activate strictly matching their invite role
+      allow create: if isVerified()
+        && isValidId(adminId)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time
+        && incoming().uid == adminId
+        && (
+          isSuperAdmin() ||
+          (isBootstrappedOwner() && adminId == request.auth.uid && incoming().role == 'super_admin' && incoming().active == true) ||
+          (
+            adminId == request.auth.uid
+            && incoming().email == request.auth.token.email
+            && exists(/databases/$(database)/documents/admin_invites/$(request.auth.token.email))
+            && get(/databases/$(database)/documents/admin_invites/$(request.auth.token.email)).data.active == true
+            && incoming().role == get(/databases/$(database)/documents/admin_invites/$(request.auth.token.email)).data.role
+            && incoming().active == true
+          )
+        );
+
+      allow update: if isVerified()
+        && isValidId(adminId)
+        && isValidAdminUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoUrl', 'role', 'active', 'updatedAt', 'updatedBy'
+          ])) ||
+          (request.auth.uid == adminId && isActiveStaff() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoUrl', 'updatedAt', 'updatedBy'
+          ]))
+        );
+
+      allow delete: if isVerified() && isValidId(adminId) && isSuperAdmin() && adminId != request.auth.uid;
+    }
+
+    // ===== Admin Email Invites (PII-Isolated) =====
+    match /admin_invites/{inviteId} {
+      allow get: if isValidEmailDocId(inviteId) && isVerified() && (
+        isActiveStaff() || inviteId == request.auth.token.email
+      );
+      allow list: if isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidEmailDocId(inviteId)
+        && isValidAdminInvite(incoming())
+        && incoming().email == inviteId
+        && isSuperAdmin();
+
+      allow update: if isVerified()
+        && isValidEmailDocId(inviteId)
+        && isValidAdminInvite(incoming())
+        && incoming().email == existing().email
+        && isSuperAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'invitedBy', 'createdAt']);
+
+      allow delete: if isVerified() && isValidEmailDocId(inviteId) && isSuperAdmin();
+    }
+
+    // ===== Immutable Activity Logs =====
+    match /cms_activity_logs/{logId} {
+      allow get: if isValidId(logId) && isActiveStaff();
+      allow list: if isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && isActiveStaff();
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ===== Published Site Revisions (Rollback History) =====
+    match /cms_revisions/{revisionId} {
+      allow get: if isValidId(revisionId) && isActiveStaff();
+      allow list: if isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidId(revisionId)
+        && isValidRevision(incoming())
+        && isAdminOrHigher();
+
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(revisionId) && isSuperAdmin();
+    }
+  }
+}
