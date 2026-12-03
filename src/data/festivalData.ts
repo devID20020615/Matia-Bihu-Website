@@ -57,7 +57,7 @@ export interface StatItem {
  */
 
 export const IMAGES = {
-  officialLogo: '/assets/aistudio/51th_matia_bihu_logo_fdf188d6.png',
+  officialLogo: '/logo.png',
   heroStage: '/src/assets/images/bihu_hero_stage_1796118594624.jpg',
   mainStageCrowd: '/src/assets/images/bihu_main_stage_crowd_1796118597181.jpg',
   husoriDholPepa: '/src/assets/images/bihu_husori_dhol_pepa_1796118595586.jpg',
@@ -143,8 +143,8 @@ export const ARTISTS: ArtistEntry[] = [
     name: { en: 'Neel Akash', as: 'নীল আকাশ' },
     role: { en: 'Contemporary Assamese Voice', as: 'আধুনিক অসমীয়া কণ্ঠশিল্পী' },
     highlight: {
-      en: 'High-energy cultural night uniting audiences across Matia, Dudhnoi, and Krishnai beneath our woven bamboo arches.',
-      as: 'মাটিয়া, দুধনৈ আৰু কৃষ্ণাইৰ হাজাৰ হাজাৰ দৰ্শকক একত্ৰিত কৰা প্ৰাণচঞ্চল সাংস্কৃতিক নিশা।',
+      en: 'High-energy Rongali Bihu cultural night uniting audiences across Matia, Goalpara, Assam beneath our woven bamboo arches.',
+      as: 'মাটিয়া, গোৱালপাৰা, অসমৰ হাজাৰ হাজাৰ দৰ্শকক একত্ৰিত কৰা প্ৰাণচঞ্চল ৰঙালী বিহু সাংস্কৃতিক নিশা।',
     },
     image: '/assets/aistudio/Img_4_bb7a05c9.png',
     motif: 'jaapi',
@@ -431,7 +431,7 @@ export const MOMENTS: MomentEntry[] = [
       en: 'Archival Plate — Traditional Husori & Jaapi procession of 2019',
       as: 'সংগ্ৰহালয় প্লেট — ২০১৯ চনৰ পৰম্পৰাগত হুঁচৰি আৰু জাপি শোভাযাত্ৰা',
     },
-    location: { en: 'Matia Bazar Road, Goalpara', as: 'মাটিয়া বজাৰ পথ, গোৱালপাৰা' },
+    location: { en: 'Matia, Goalpara, Assam', as: 'মাটিয়া, গোৱালপাৰা, অসম' },
     year: 2019,
     aspectRatio: '16/10',
     layoutSpan: 'md:col-span-7',
@@ -500,6 +500,7 @@ export const UI_COPY = {
     daysUnit: { en: 'd', as: 'দিন' },
     hoursUnit: { en: 'h', as: 'ঘণ্টা' },
     minsUnit: { en: 'm', as: 'মিনিট' },
+    secsUnit: { en: 's', as: 'ছেকেণ্ড' },
     toGo: { en: 'to go', as: 'বাকী' },
     celebrating: { en: 'Bohag has arrived', as: 'বহাগ আহিল' },
   },
@@ -507,42 +508,42 @@ export const UI_COPY = {
     chapterNum: { en: 'i.', as: '১.' },
     chapterLabel: { en: 'The Story', as: 'আমাৰ কথা' },
     leadStart: {
-      en: 'Every Bohag, Matia gathers under the open sky. Dhol, pepa and gogona rise first, then the voices of Assam. ',
-      as: 'প্ৰতি বহাগত মাটিয়া মুকলি আকাশৰ তলত গোট খায়। প্ৰথমে বাজি উঠে ঢোল, পেঁপা আৰু গগনা, তাৰ পিছত অসমৰ সুৰীয়া কণ্ঠ। ',
+      en: 'Every Bohag, Matia gathers for Rongali Bihu under the open sky. Dhol, pepa and gogona rise first, then the voices of Assam. ',
+      as: 'প্ৰতি বহাগত মাটিয়া মুকলি আকাশৰ তলত ৰঙালী বিহুৰ আনন্দত গোট খায়। প্ৰথমে বাজি উঠে ঢোল, পেঁপা আৰু গগনা, তাৰ পিছত অসমৰ সুৰীয়া কণ্ঠ। ',
     },
     leadItalic: {
       en: 'This is our stage.',
       as: 'এয়াই আমাৰ মঞ্চ।',
     },
     secondaryNote: {
-      en: 'Rooted in Matia near Dudhnoi in Goalpara district, the Sanmilani brings together elders, Husori troupes, Bihu dancers, and celebrated voices of Assam in a shared spring celebration.',
-      as: 'গোৱালপাৰা জিলাৰ দুধনৈৰ কাষৰীয়া মাটিয়াত প্ৰতিষ্ঠিত এই সন্মিলনীয়ে বয়োজ্যেষ্ঠ, হুঁচৰি দল, বিহুৱা-বিহুৱতী আৰু অসমৰ প্ৰখ্যাত শিল্পীসকলক বহাগৰ আনন্দত একত্ৰিত কৰে।',
+      en: 'Rooted in Matia, Goalpara, Assam since 1971, Matia Anchalik Rongali Bihu Sanmilani (Matia Bihu) brings together elders, Husori troupes, Bihu dance competitions, Rongali Bihu cultural nights, and celebrated Assamese artists in a shared spring celebration.',
+      as: '১৯৭১ চনৰ পৰা মাটিয়া, গোৱালপাৰা, অসমত প্ৰতিষ্ঠিত মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনীয়ে বয়োজ্যেষ্ঠ, হুঁচৰি দল, বিহু নৃত্য প্ৰতিযোগিতা, ৰঙালী বিহুৰ সাংস্কৃতিক নিশা আৰু অসমৰ প্ৰখ্যাত শিল্পীসকলক বহাগৰ আনন্দত একত্ৰিত কৰে।',
     },
     figCaption: {
-      en: 'Fig. 01 — Open-sky Bohag evening at the Matia Anchalik main stage, Goalpara',
-      as: 'চিত্ৰ ০১ — গোৱালপাৰাৰ মাটিয়া আঞ্চলিক মুখ্য মঞ্চত মুকলি আকাশৰ তলত বহাগ সন্ধিয়া',
+      en: 'Fig. 01 — Open-sky Rongali Bihu evening in Matia, Goalpara, Assam',
+      as: 'চিত্ৰ ০১ — মাটিয়া, গোৱালপাৰা, অসমত মুকলি আকাশৰ তলত ৰঙালী বিহুৰ সন্ধিয়া',
     },
   },
   artists: {
     chapterNum: { en: 'ii.', as: '২.' },
     chapterLabel: { en: 'On Our Stage', as: 'আমাৰ মঞ্চত' },
-    headingPrefix: { en: 'The voices ', as: 'আমি আদৰা ' },
-    headingItalic: { en: 'we have hosted', as: 'কণ্ঠসমূহ' },
+    headingPrefix: { en: 'The voices of ', as: 'মাটিয়া বিহুৰ ' },
+    headingItalic: { en: 'Matia Bihu', as: 'নিমন্ত্ৰিত কণ্ঠ' },
     hint: {
       en: 'Hover or select any artist for stage notes',
       as: 'মঞ্চৰ স্মৃতি পঢ়িবলৈ যিকোনো শিল্পী বাছনি কৰক',
     },
     andManyMore: { en: 'And Many More…', as: 'আৰু বহুতো…' },
     andManyMoreNote: {
-      en: 'Alongside generations of Goalpariya folk singers, Husori troupes, and guest performers since 1971.',
-      as: '১৯৭১ চনৰ পৰা গোৱালপৰীয়া লোকশিল্পী, হুঁচৰি দল আৰু বহুতো প্ৰখ্যাত কণ্ঠশিল্পীয়ে আমাৰ মঞ্চ শুৱনি কৰিছে।',
+      en: 'Alongside generations of Goalpariya folk singers, Husori troupes, and invited Assamese artists in Matia, Goalpara, Assam since 1971.',
+      as: '১৯৭১ চনৰ পৰা মাটিয়া, গোৱালপাৰা, অসমত গোৱালপৰীয়া লোকশিল্পী, হুঁচৰি দল আৰু বহুতো প্ৰখ্যাত কণ্ঠশিল্পীয়ে আমাৰ মঞ্চ শুৱনি কৰিছে।',
     },
   },
   moments: {
     chapterNum: { en: 'iii.', as: '৩.' },
     chapterLabel: { en: 'Archive', as: 'সংগ্ৰহালয়' },
-    headingPrefix: { en: 'Moments ', as: 'তাৰকাৰ সৈতে ' },
-    headingItalic: { en: 'with the stars', as: 'মুহূৰ্তসমূহ' },
+    headingPrefix: { en: 'Rongali Bihu moments in ', as: 'মাটিয়া, অসমত ৰঙালী বিহুৰ ' },
+    headingItalic: { en: 'Matia, Assam', as: 'মুহূৰ্তসমূহ' },
     allFilter: { en: 'All', as: 'সকলো' },
     framesWord: { en: 'frames', as: 'খন ছবি' },
     framePrefix: { en: 'Fr.', as: 'ছবি' },
@@ -560,12 +561,42 @@ export const UI_COPY = {
   committee: {
     chapterNum: { en: 'iv.', as: '৪.' },
     chapterLabel: { en: 'Committee', as: 'সমিতি' },
-    headingPrefix: { en: 'The people ', as: 'বিহুৰ আঁতত থকা ' },
-    headingItalic: { en: 'behind Bihu', as: 'মানুহখিনি' },
+    headingPrefix: { en: 'The people ', as: 'মাটিয়া বিহুৰ আঁতত থকা ' },
+    headingItalic: { en: 'behind Matia Bihu', as: 'মানুহখিনি' },
     subtitle: {
-      en: 'Organizing office-bearers stewarding Matia Anchalik Rongali Bihu Sanmilani.',
-      as: 'মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনী পৰিচালনা কৰা বিষয়ববীয়াসকল।',
+      en: 'Organizing office-bearers stewarding Matia Anchalik Rongali Bihu Sanmilani in Matia, Goalpara, Assam.',
+      as: 'মাটিয়া, গোৱালপাৰা, অসমত মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনী পৰিচালনা কৰা বিষয়ববীয়াসকল।',
     },
+  },
+  faq: {
+    chapterNum: { en: 'v.', as: '৫.' },
+    chapterLabel: { en: 'FAQ', as: 'প্ৰশ্নোত্তৰ' },
+    headingPrefix: { en: 'Frequently asked ', as: 'মাটিয়া বিহু সম্পৰ্কীয় ' },
+    headingItalic: { en: 'about Matia Bihu', as: 'সাধাৰণ প্ৰশ্ন' },
+    items: [
+      {
+        id: 'faq-location',
+        question: {
+          en: 'Where is the Matia Anchalik Rongali Bihu Sanmilani held?',
+          as: 'মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনী ক’ত অনুষ্ঠিত হয়?',
+        },
+        answer: {
+          en: 'In Matia, Goalpara, Assam.',
+          as: 'মাটিয়া, গোৱালপাৰা, অসমত অনুষ্ঠিত হয়।',
+        },
+      },
+      {
+        id: 'faq-programs',
+        question: {
+          en: 'What programs are featured at Matia Bihu?',
+          as: 'মাটিয়া বিহুত কি কি কাৰ্যসূচী অনুষ্ঠিত হয়?',
+        },
+        answer: {
+          en: 'Rongali Bihu cultural nights, Husori troupes, Bihu dance competitions, and invited Assamese artists.',
+          as: 'ৰঙালী বিহুৰ সাংস্কৃতিক নিশা, হুঁচৰি দল, বিহু নৃত্য প্ৰতিযোগিতা আৰু অসমৰ নিমন্ত্ৰিত শিল্পীসকলৰ পৰিৱেশন।',
+        },
+      },
+    ],
   },
   footer: {
     kicker: { en: 'See you this Bohag', as: 'এই বহাগত লগ পাম' },

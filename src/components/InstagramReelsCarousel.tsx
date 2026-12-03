@@ -6,18 +6,29 @@ import {
   Instagram,
   Play,
 } from 'lucide-react';
-import {
-  INSTAGRAM_REELS,
-  Language,
-  SANMILANI_CONTACT,
-  UI_COPY,
-} from '../data/festivalData';
+import { Language, SANMILANI_CONTACT, UI_COPY } from '../data/festivalData';
+import { CmsReelRecord, SiteStateData } from '../types/cms';
 
-export function InstagramReelsCarousel({ lang }: { lang: Language }) {
+interface InstagramReelsCarouselProps {
+  lang: Language;
+  site: SiteStateData;
+  reels: CmsReelRecord[];
+}
+
+export function InstagramReelsCarousel({
+  lang,
+  site,
+  reels,
+}: InstagramReelsCarouselProps) {
   const railRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(true);
   const [loadedFrames, setLoadedFrames] = useState<Record<string, boolean>>({});
+
+  const igPlatform = site.socialPlatforms.find((p) => p.icon === 'instagram' && p.visible);
+  const instagramUrl = igPlatform?.url || SANMILANI_CONTACT.instagramUrl;
+  const reelsHandle =
+    site.momentsSection.reelsHandle || igPlatform?.handle || UI_COPY.moments.reelsHandle;
 
   const updateScrollBounds = useCallback(() => {
     const el = railRef.current;
@@ -36,7 +47,7 @@ export function InstagramReelsCarousel({ lang }: { lang: Language }) {
       el.removeEventListener('scroll', updateScrollBounds);
       window.removeEventListener('resize', updateScrollBounds);
     };
-  }, [updateScrollBounds]);
+  }, [updateScrollBounds, reels.length]);
 
   const scrollByCard = (direction: 'prev' | 'next') => {
     const el = railRef.current;
@@ -48,26 +59,28 @@ export function InstagramReelsCarousel({ lang }: { lang: Language }) {
     });
   };
 
+  if (reels.length === 0) return null;
+
   return (
     <div className="mb-16 min-w-0 w-full">
       {/* Carousel Header Row */}
       <div className="flex flex-wrap items-baseline justify-between gap-4 pb-3.5 mb-6 border-b border-[var(--line)]">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 min-w-0">
           <h3 className="font-editorial italic font-medium text-2xl sm:text-3xl text-[var(--ink)]">
-            {UI_COPY.moments.reelsTitle[lang]}
+            {site.momentsSection.reelsTitle[lang] || UI_COPY.moments.reelsTitle[lang]}
           </h3>
           <a
-            href={SANMILANI_CONTACT.instagramUrl}
+            href={instagramUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 font-kicker text-[var(--crimson)] hover:opacity-75 transition-opacity whitespace-nowrap"
           >
             <Instagram className="w-3.5 h-3.5" />
-            <span>{UI_COPY.moments.reelsHandle}</span>
+            <span>{reelsHandle}</span>
           </a>
         </div>
 
-        {/* Crisp Header Navigation Buttons */}
+        {/* Header Navigation Buttons */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
@@ -92,7 +105,6 @@ export function InstagramReelsCarousel({ lang }: { lang: Language }) {
 
       {/* Contained Horizontal Scroll-Snap Reels Deck */}
       <div className="relative w-full min-w-0">
-        {/* Soft Edge Fade Indicators on Desktop when more Reels exist */}
         {canScrollLeft && (
           <div
             aria-hidden="true"
@@ -106,7 +118,6 @@ export function InstagramReelsCarousel({ lang }: { lang: Language }) {
           />
         )}
 
-        {/* In-Bounds Floating Edge Arrows (never clipped off-screen) */}
         {canScrollLeft && (
           <button
             type="button"
@@ -133,8 +144,10 @@ export function InstagramReelsCarousel({ lang }: { lang: Language }) {
           ref={railRef}
           className="no-scrollbar flex gap-5 overflow-x-auto snap-x snap-mandatory pb-3 scroll-smooth"
         >
-          {INSTAGRAM_REELS.map((reel, index) => {
-            const embedUrl = `https://www.instagram.com/p/${reel.shortcode}/embed/`;
+          {reels.map((reel, index) => {
+            const embedUrl = reel.shortcode
+              ? `https://www.instagram.com/p/${reel.shortcode}/embed/`
+              : '';
             const isLoaded = Boolean(loadedFrames[reel.id]);
 
             return (
@@ -142,25 +155,21 @@ export function InstagramReelsCarousel({ lang }: { lang: Language }) {
                 key={reel.id}
                 className="group snap-start shrink-0 w-[326px] rounded-2xl flex flex-col border border-[var(--line)] bg-[var(--bg)] shadow-[0_12px_28px_-16px_rgba(28,16,12,0.28)] dark:shadow-[0_12px_28px_-14px_rgba(0,0,0,0.65)] overflow-hidden transition-[border-color,transform] duration-200 hover:border-[var(--crimson)]/60 hover:-translate-y-0.5"
               >
-                {/*
-                  Masked Live Video Window (326px × 378px):
-                  Shifts Instagram's /embed/ iframe up by 56px to slice off the bright white
-                  "View profile" bar and sizes the iframe tall (640px) with scrolling="no"
-                  so zero gray scrollbars and zero white bottom comment bars appear.
-                */}
+                {/* Cropped, Scrollbar-Free Live Video Window (326px × 378px) */}
                 <div className="relative w-[326px] h-[378px] bg-[#0b0605] overflow-hidden">
-                  {/* Resilient Stage Poster Backdrop visible while loading or if blocked */}
                   <div
                     className={`absolute inset-0 transition-opacity duration-500 ${
-                      isLoaded ? 'opacity-0 pointer-events-none' : 'opacity-100'
+                      isLoaded && embedUrl ? 'opacity-0 pointer-events-none' : 'opacity-100'
                     }`}
                   >
-                    <img
-                      src={reel.fallbackImage}
-                      alt={reel.caption[lang]}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover object-center opacity-60"
-                    />
+                    {reel.fallbackImage && (
+                      <img
+                        src={reel.fallbackImage}
+                        alt={reel.caption[lang] || reel.caption.en}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-center opacity-60"
+                      />
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-t from-[#0b0605]/90 via-[#0b0605]/35 to-[#0b0605]/50 flex flex-col items-center justify-center p-6 text-center text-[#efe5ce]">
                       <a
                         href={reel.url}
@@ -177,36 +186,36 @@ export function InstagramReelsCarousel({ lang }: { lang: Language }) {
                     </div>
                   </div>
 
-                  {/* Clean Top-Left Crimson Reels Marker (now sits purely over dark video, zero clash) */}
                   <div className="absolute top-3 left-3 z-10 pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#8a151e]/95 text-[#efe5ce] text-[11px] font-medium tracking-wider shadow-md backdrop-blur-xs">
                     <Play className="w-2.5 h-2.5 fill-current" />
                     <span>{UI_COPY.moments.reelsBadge[lang]}</span>
                   </div>
 
-                  {/* Cropped, Scrollbar-Free Live Instagram Embed */}
-                  <iframe
-                    src={embedUrl}
-                    title={`Instagram Reel ${index + 1} — ${reel.caption.en}`}
-                    loading="lazy"
-                    scrolling="no"
-                    allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
-                    allowFullScreen
-                    onLoad={() =>
-                      setLoadedFrames((prev) => ({ ...prev, [reel.id]: true }))
-                    }
-                    className="absolute left-0 -top-[56px] w-[326px] h-[640px] border-0 overflow-hidden z-[5] bg-transparent"
-                  />
+                  {embedUrl && (
+                    <iframe
+                      src={embedUrl}
+                      title={`Instagram Reel ${index + 1} — ${reel.caption.en}`}
+                      loading="lazy"
+                      scrolling="no"
+                      allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+                      allowFullScreen
+                      onLoad={() =>
+                        setLoadedFrames((prev) => ({ ...prev, [reel.id]: true }))
+                      }
+                      className="absolute left-0 -top-[56px] w-[326px] h-[640px] border-0 overflow-hidden z-[5] bg-transparent"
+                    />
+                  )}
                 </div>
 
-                {/* Clean Editorial Card Footer Bar */}
+                {/* Editorial Card Footer Bar */}
                 <div className="px-4 py-3.5 flex items-center justify-between gap-3 bg-[var(--surface)]/55 dark:bg-[var(--surface)] border-t border-[var(--line)]">
                   <div className="min-w-0 space-y-1">
                     <div className="inline-flex items-center gap-1.5 text-[11px] text-[var(--crimson)] font-medium tracking-wide">
                       <Instagram className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{UI_COPY.moments.reelsHandle}</span>
+                      <span className="truncate">{reelsHandle}</span>
                     </div>
                     <p className="text-[13.5px] leading-snug text-[var(--ink)] line-clamp-2 min-h-[2.6em]">
-                      {reel.caption[lang]}
+                      {reel.caption[lang] || reel.caption.en}
                     </p>
                   </div>
 

@@ -1,20 +1,87 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion, useScroll, useSpring } from 'motion/react';
 import { Language } from './data/festivalData';
+import { CmsProvider, useCms } from './context/CmsContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { GamosaWeaveDivider } from './components/AssameseAnimations';
+import { AnnouncementRibbon, PromoPopupModal } from './components/AnnouncementAndPopup';
 import { Navbar } from './components/Navbar';
 import { HeroStage } from './components/HeroStage';
 import { StorySection } from './components/StorySection';
 import { ArtistsSection } from './components/ArtistsSection';
 import { MomentsSection } from './components/MomentsSection';
+import { CustomBlocksSection } from './components/CustomBlocksSection';
 import { CommitteeSection } from './components/CommitteeSection';
+import { FaqSection } from './components/FaqSection';
 import { FooterSection } from './components/FooterSection';
 import { UpiDonationModal } from './components/UpiDonationModal';
+import { AdminShell } from './components/admin/AdminShell';
+import {
+  sanitizePublicArtistsForDisplay,
+  sanitizePublicMomentsForDisplay,
+  sanitizePublicSiteForDisplay,
+} from './utils/locationSanitizer';
+import {
+  CmsArtistRecord,
+  CmsCommitteeRecord,
+  CmsCustomBlockRecord,
+  CmsMomentRecord,
+  CmsReelRecord,
+  SiteStateData,
+} from './types/cms';
 
-export default function App() {
+interface PublicSiteViewProps {
+  site: SiteStateData;
+  artists: CmsArtistRecord[];
+  reels: CmsReelRecord[];
+  moments: CmsMomentRecord[];
+  committee: CmsCommitteeRecord[];
+  blocks: CmsCustomBlockRecord[];
+  onOpenAdmin?: () => void;
+  isPreview?: boolean;
+}
+
+function buildAppearanceVars(site: SiteStateData, theme: 'light' | 'dark'): React.CSSProperties {
+  const palette = theme === 'dark' ? site.appearance.dark : site.appearance.light;
+  let displayFont = "'Cormorant Garamond', 'Noto Serif Bengali', Georgia, serif";
+  let sansFont = "'Hanken Grotesk', 'Noto Sans Bengali', system-ui, sans-serif";
+
+  if (site.appearance.fontPreset === 'classic') {
+    displayFont = "Georgia, 'Noto Serif Bengali', serif";
+    sansFont = "system-ui, -apple-system, 'Noto Sans Bengali', sans-serif";
+  } else if (site.appearance.fontPreset === 'modern') {
+    displayFont = "'Plus Jakarta Sans', 'Noto Sans Bengali', system-ui, sans-serif";
+    sansFont = "'Hanken Grotesk', 'Noto Sans Bengali', system-ui, sans-serif";
+  }
+
+  return {
+    '--bg': palette.bg,
+    '--surface': palette.surface,
+    '--ink': palette.ink,
+    '--mute': palette.mute,
+    '--crimson': palette.crimson,
+    '--gold': palette.gold,
+    '--font-display': displayFont,
+    '--font-sans': sansFont,
+  } as React.CSSProperties;
+}
+
+function PublicSiteView({
+  site: rawSite,
+  artists: rawArtists,
+  reels,
+  moments: rawMoments,
+  committee,
+  blocks,
+  onOpenAdmin,
+  isPreview = false,
+}: PublicSiteViewProps) {
+  const site = useMemo(() => sanitizePublicSiteForDisplay(rawSite), [rawSite]);
+  const artists = useMemo(() => sanitizePublicArtistsForDisplay(rawArtists), [rawArtists]);
+  const moments = useMemo(() => sanitizePublicMomentsForDisplay(rawMoments), [rawMoments]);
   const [lang, setLang] = useState<Language>('en');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    if (typeof window === 'undefined') return 'light';
+    if (typeof window === 'undefined') return site.appearance.defaultTheme || 'light';
     const saved = window.localStorage.getItem('marbs-theme');
     return saved === 'dark' ? 'dark' : 'light';
   });
@@ -28,25 +95,59 @@ export default function App() {
     restDelta: 0.001,
   });
 
-  // Sync language attribute on <html> for Assamese typography rules
   useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
+    if (!isPreview) {
+      document.documentElement.lang = lang;
+    }
+  }, [lang, isPreview]);
 
-  // Sync Tailwind v4 .dark class on <html> and persist preference
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    window.localStorage.setItem('marbs-theme', theme);
-  }, [theme]);
+    if (!isPreview) {
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+      window.localStorage.setItem('marbs-theme', theme);
+    }
+  }, [theme, isPreview]);
 
   const handleToggleLang = () => setLang((prev) => (prev === 'en' ? 'as' : 'en'));
   const handleToggleTheme = () =>
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
 
+  const appearanceStyle = useMemo(
+    () => buildAppearanceVars(site, theme),
+    [site, theme]
+  );
+
+  const sortedSections = useMemo(
+    () => [...site.sections].sort((a, b) => a.order - b.order),
+    [site.sections]
+  );
+
+  const reelsConfig = site.sections.find((s) => s.key === 'reels');
+  const momentsConfig = site.sections.find((s) => s.key === 'moments');
+  const showReels = reelsConfig ? reelsConfig.visible : true;
+  const showMoments = momentsConfig ? momentsConfig.visible : true;
+
+  // Avoid rendering MomentsSection twice since reels & moments live in the same editorial chapter
+  let renderedMomentsBlock = false;
+  let chapterCounter = 0;
+  const { features } = site.appearance;
+
+  const formatChapterNum = (num: number) => {
+    const enRomans = ['i.', 'ii.', 'iii.', 'iv.', 'v.', 'vi.', 'vii.', 'viii.', 'ix.', 'x.'];
+    const asNums = ['১.', '২.', '৩.', '৪.', '৫.', '৬.', '৭.', '৮.', '৯.', '১০.'];
+    const idx = Math.max(0, num - 1);
+    if (lang === 'as') {
+      return asNums[idx] || `${num}.`;
+    }
+    return enRomans[idx] || `${num}.`;
+  };
+
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] selection:bg-[var(--crimson)] selection:text-[#efe5ce]">
-      {/* Delicate archival reading progress thread */}
-      {!prefersReduced && (
+    <div
+      style={appearanceStyle}
+      className={`${theme === 'dark' ? 'dark' : ''} min-h-screen bg-[var(--bg)] text-[var(--ink)] selection:bg-[var(--crimson)] selection:text-[#efe5ce]`}
+    >
+      {!prefersReduced && !isPreview && (
         <motion.div
           aria-hidden="true"
           style={{ scaleX: readingBarScale, transformOrigin: '0% 50%' }}
@@ -54,49 +155,219 @@ export default function App() {
         />
       )}
 
-      {/* Subtle Muga paper grain overlay */}
       <div className="paper-grain" aria-hidden="true" />
 
-      {/* 3-Zone Top Navigation + Responsive Mobile Drawer */}
+      <AnnouncementRibbon lang={lang} config={site.announcementBar} />
+
       <Navbar
         lang={lang}
         onToggleLang={handleToggleLang}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onOpenDonate={() => setDonateOpen(true)}
+        site={site}
+        hasAnnouncement={site.announcementBar.enabled}
+        isPreview={isPreview}
       />
 
-      {/* Full-Viewport Night Stage Hero */}
-      <HeroStage lang={lang} />
+      {sortedSections.map((sec) => {
+        if (!sec.visible) return null;
 
-      {/* Scroll-Woven Assamese Phulam Gamosa Divider */}
-      <GamosaWeaveDivider />
+        switch (sec.key) {
+          case 'hero':
+            return (
+              <React.Fragment key={sec.id}>
+                <HeroStage lang={lang} site={site} artists={artists} />
+                {features.showGamosaDividers && <GamosaWeaveDivider />}
+              </React.Fragment>
+            );
+          case 'story': {
+            chapterCounter += 1;
+            const num = formatChapterNum(chapterCounter);
+            return <StorySection key={sec.id} lang={lang} site={site} chapterNum={num} />;
+          }
+          case 'artists': {
+            chapterCounter += 1;
+            const num = formatChapterNum(chapterCounter);
+            return (
+              <ArtistsSection
+                key={sec.id}
+                lang={lang}
+                site={site}
+                artists={artists}
+                chapterNum={num}
+              />
+            );
+          }
+          case 'reels':
+          case 'moments': {
+            if (renderedMomentsBlock) return null;
+            if (!showReels && !showMoments) return null;
+            renderedMomentsBlock = true;
+            chapterCounter += 1;
+            const num = formatChapterNum(chapterCounter);
+            return (
+              <MomentsSection
+                key={sec.id}
+                lang={lang}
+                site={site}
+                moments={moments}
+                reels={reels}
+                showReels={showReels}
+                showMoments={showMoments}
+                chapterNum={num}
+              />
+            );
+          }
+          case 'custom_blocks':
+            return (
+              <CustomBlocksSection key={sec.id} lang={lang} blocks={blocks} />
+            );
+          case 'committee': {
+            chapterCounter += 1;
+            const num = formatChapterNum(chapterCounter);
+            return (
+              <CommitteeSection
+                key={sec.id}
+                lang={lang}
+                site={site}
+                committee={committee}
+                chapterNum={num}
+              />
+            );
+          }
+          case 'faq': {
+            const visibleFaqs = (site.footer.faq?.items || []).filter((i) => i.visible !== false);
+            if (visibleFaqs.length === 0) return null;
+            chapterCounter += 1;
+            const num = formatChapterNum(chapterCounter);
+            return (
+              <FaqSection
+                key={sec.id}
+                lang={lang}
+                site={site}
+                chapterNum={num}
+              />
+            );
+          }
+          case 'footer':
+            return (
+              <React.Fragment key={sec.id}>
+                {features.showGamosaDividers && <GamosaWeaveDivider />}
+                <FooterSection
+                  lang={lang}
+                  theme={theme}
+                  onToggleTheme={handleToggleTheme}
+                  onOpenDonate={() => setDonateOpen(true)}
+                  onOpenAdmin={onOpenAdmin}
+                  site={site}
+                />
+              </React.Fragment>
+            );
+          default:
+            return null;
+        }
+      })}
 
-      {/* Editorial Broadsheet Chapters */}
-      <main>
-        <StorySection lang={lang} />
-        <ArtistsSection lang={lang} />
-        <MomentsSection lang={lang} />
-        <CommitteeSection lang={lang} />
-      </main>
+      {features.enableUpiDonations && (
+        <UpiDonationModal
+          open={donateOpen}
+          onClose={() => setDonateOpen(false)}
+          lang={lang}
+          donation={site.donation}
+        />
+      )}
 
-      {/* Closing Scroll-Woven Gamosa Band */}
-      <GamosaWeaveDivider />
-
-      {/* Night Stage Footer with Working Contact & Theme Controls */}
-      <FooterSection
+      <PromoPopupModal
         lang={lang}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        onOpenDonate={() => setDonateOpen(true)}
-      />
-
-      {/* Working UPI Donation Modal with Live QR Code */}
-      <UpiDonationModal
-        open={donateOpen}
-        onClose={() => setDonateOpen(false)}
-        lang={lang}
+        config={site.promoPopup}
+        forcePreview={isPreview}
       />
     </div>
+  );
+}
+
+function AppRouter() {
+  const {
+    publishedSite,
+    publishedArtists,
+    publishedReels,
+    publishedMoments,
+    publishedCommittee,
+    publishedBlocks,
+    workingDraft,
+    allArtists,
+    allReels,
+    allMoments,
+    allCommittee,
+    allBlocks,
+  } = useCms();
+
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setIsAdminRoute(window.location.pathname.startsWith('/admin'));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateTo = (path: string) => {
+    if (window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    setIsAdminRoute(path.startsWith('/admin'));
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  if (isAdminRoute) {
+    // Draft preview shows all non-archived visible items + live workingDraft
+    const previewArtists = allArtists.filter((a) => a.status !== 'archived' && a.visible);
+    const previewReels = allReels.filter((r) => r.status !== 'archived' && r.visible);
+    const previewMoments = allMoments.filter((m) => m.status !== 'archived' && m.visible);
+    const previewCommittee = allCommittee.filter((c) => c.status !== 'archived' && c.visible);
+    const previewBlocks = allBlocks.filter((b) => b.status !== 'archived' && b.visible);
+
+    return (
+      <AdminShell
+        onExitToPublic={() => navigateTo('/')}
+        renderDraftPreview={() => (
+          <PublicSiteView
+            site={workingDraft}
+            artists={previewArtists.length > 0 ? previewArtists : publishedArtists}
+            reels={previewReels.length > 0 ? previewReels : publishedReels}
+            moments={previewMoments.length > 0 ? previewMoments : publishedMoments}
+            committee={previewCommittee.length > 0 ? previewCommittee : publishedCommittee}
+            blocks={previewBlocks}
+            isPreview
+          />
+        )}
+      />
+    );
+  }
+
+  return (
+    <PublicSiteView
+      site={publishedSite}
+      artists={publishedArtists}
+      reels={publishedReels}
+      moments={publishedMoments}
+      committee={publishedCommittee}
+      blocks={publishedBlocks}
+      onOpenAdmin={() => navigateTo('/admin')}
+    />
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <CmsProvider>
+        <AppRouter />
+      </CmsProvider>
+    </ErrorBoundary>
   );
 }

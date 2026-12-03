@@ -7,22 +7,23 @@ import {
   useSpring,
 } from 'motion/react';
 import { ChevronDown } from 'lucide-react';
-import {
-  ARTISTS,
-  ArtistEntry,
-  Language,
-  UI_COPY,
-  toAssameseDigits,
-} from '../data/festivalData';
+import { Language, UI_COPY, toAssameseDigits } from '../data/festivalData';
+import { CmsArtistRecord, SiteStateData } from '../types/cms';
 import { CulturalArchivalPlate } from './AssameseAnimations';
 
-export function ArtistsSection({ lang }: { lang: Language }) {
+interface ArtistsSectionProps {
+  lang: Language;
+  site: SiteStateData;
+  artists: CmsArtistRecord[];
+  chapterNum?: string;
+}
+
+export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSectionProps) {
   const prefersReduced = useReducedMotion();
-  const [hoveredArtist, setHoveredArtist] = useState<ArtistEntry | null>(null);
+  const [hoveredArtist, setHoveredArtist] = useState<CmsArtistRecord | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
-  // Decoupled GPU-composited cursor tracking (no transform collision with scale/fade)
   const rawX = useMotionValue(0);
   const rawY = useMotionValue(0);
   const springConfig = prefersReduced
@@ -31,7 +32,6 @@ export function ArtistsSection({ lang }: { lang: Language }) {
   const springX = useSpring(rawX, springConfig);
   const springY = useSpring(rawY, springConfig);
 
-  // Dismiss floating preview on scroll so it never lingers awkwardly
   useEffect(() => {
     if (!hoveredArtist) return;
     const onScroll = () => setHoveredArtist(null);
@@ -44,7 +44,6 @@ export function ArtistsSection({ lang }: { lang: Language }) {
     const cardH = cardW * (4 / 3);
     const pad = 20;
 
-    // Position right beside the cursor, flipping left if near the right edge
     const preferredX = clientX + 28;
     const clampedX =
       preferredX + cardW + pad > window.innerWidth
@@ -61,12 +60,11 @@ export function ArtistsSection({ lang }: { lang: Language }) {
 
   const handleRowPointerEnter = (
     e: React.PointerEvent<HTMLDivElement>,
-    artist: ArtistEntry
+    artist: CmsArtistRecord
   ) => {
     if (e.pointerType === 'touch') return;
     const pos = computeClampedPos(e.clientX, e.clientY);
     if (!hoveredArtist) {
-      // Snap immediately to hover entry point so the portrait appears right at the cursor
       rawX.jump(pos.x);
       rawY.jump(pos.y);
       springX.jump(pos.x);
@@ -80,7 +78,7 @@ export function ArtistsSection({ lang }: { lang: Language }) {
 
   const handleRowPointerMove = (
     e: React.PointerEvent<HTMLDivElement>,
-    artist: ArtistEntry
+    artist: CmsArtistRecord
   ) => {
     if (e.pointerType === 'touch') return;
     const pos = computeClampedPos(e.clientX, e.clientY);
@@ -115,13 +113,13 @@ export function ArtistsSection({ lang }: { lang: Language }) {
       {/* Chapter Rail */}
       <div className="lg:sticky lg:top-24 self-start text-[var(--mute)]">
         <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
-          {UI_COPY.artists.chapterNum[lang]}
+          {chapterNum || UI_COPY.artists.chapterNum[lang]}
         </span>
         <span className="font-kicker block">
-          {UI_COPY.artists.chapterLabel[lang]}
+          {site.artistsSection.chapterLabel[lang] || UI_COPY.artists.chapterLabel[lang]}
         </span>
         <p className="mt-4 text-xs text-[var(--mute)] max-w-[20ch] leading-relaxed">
-          {UI_COPY.artists.hint[lang]}
+          {site.artistsSection.hint[lang] || UI_COPY.artists.hint[lang]}
         </p>
       </div>
 
@@ -134,9 +132,9 @@ export function ArtistsSection({ lang }: { lang: Language }) {
           transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
           className="font-editorial font-medium text-[clamp(38px,5.8vw,90px)] leading-[0.98] tracking-[-0.01em] mb-12 headline-balance"
         >
-          {UI_COPY.artists.headingPrefix[lang]}
+          {(site.artistsSection.headingPrefix[lang] || UI_COPY.artists.headingPrefix[lang]).trimEnd()}{' '}
           <em className="italic text-[var(--crimson)]">
-            {UI_COPY.artists.headingItalic[lang]}
+            {(site.artistsSection.headingItalic[lang] || UI_COPY.artists.headingItalic[lang]).trimStart()}
           </em>
         </motion.h2>
 
@@ -144,7 +142,7 @@ export function ArtistsSection({ lang }: { lang: Language }) {
           className="border-t border-[var(--line-strong)]"
           onPointerLeave={() => setHoveredArtist(null)}
         >
-          {ARTISTS.map((artist, idx) => {
+          {artists.map((artist, idx) => {
             const isExpanded = expandedId === artist.id;
             const imgBroken = !artist.image || failedImages[artist.id];
 
@@ -166,12 +164,12 @@ export function ArtistsSection({ lang }: { lang: Language }) {
                   </span>
 
                   <span className="font-editorial font-medium text-[clamp(24px,3.6vw,54px)] leading-[1.08] transition-transform duration-300 ease-out group-hover:translate-x-3 group-hover:italic group-hover:text-[var(--crimson)]">
-                    {artist.name[lang]}
+                    {artist.name[lang] || artist.name.en}
                   </span>
 
                   <span className="inline-flex items-center gap-3 font-kicker text-[var(--mute)] shrink-0">
                     <span className="hidden sm:inline max-w-[24ch] truncate text-right">
-                      {artist.role[lang]}
+                      {artist.role[lang] || artist.role.en}
                     </span>
                     <ChevronDown
                       className={`w-4 h-4 transition-transform duration-200 ${
@@ -181,7 +179,6 @@ export function ArtistsSection({ lang }: { lang: Language }) {
                   </span>
                 </button>
 
-                {/* Inline Expandable Archival Stage Card (no years shown) */}
                 <AnimatePresence initial={false}>
                   {isExpanded && (
                     <motion.div
@@ -218,10 +215,10 @@ export function ArtistsSection({ lang }: { lang: Language }) {
 
                         <div className="space-y-2 max-w-xl">
                           <p className="font-kicker text-[var(--crimson)]">
-                            {artist.role[lang]}
+                            {artist.role[lang] || artist.role.en}
                           </p>
                           <p className="text-[var(--ink)]/85 leading-relaxed">
-                            {artist.highlight[lang]}
+                            {artist.highlight[lang] || artist.highlight.en}
                           </p>
                         </div>
                       </div>
@@ -235,16 +232,16 @@ export function ArtistsSection({ lang }: { lang: Language }) {
           {/* Closing Editorial Tribute Line: "And Many More…" */}
           <div className="py-7 md:py-9 pl-[40px] md:pl-[58px] flex flex-col sm:flex-row sm:items-baseline justify-between gap-3 border-b border-[var(--line-strong)]">
             <p className="font-editorial italic font-medium text-[clamp(26px,3.2vw,46px)] leading-tight text-[var(--crimson)]">
-              {UI_COPY.artists.andManyMore[lang]}
+              {site.artistsSection.andManyMore[lang] || UI_COPY.artists.andManyMore[lang]}
             </p>
             <p className="text-sm text-[var(--mute)] max-w-md sm:text-right leading-relaxed">
-              {UI_COPY.artists.andManyMoreNote[lang]}
+              {site.artistsSection.andManyMoreNote[lang] || UI_COPY.artists.andManyMoreNote[lang]}
             </p>
           </div>
         </div>
       </div>
 
-      {/* Outer Positioning Wrapper: Strictly owns spring x/y cursor coordinates */}
+      {/* Floating Cursor-Synced Portrait Card */}
       <motion.div
         style={{
           x: springX,
@@ -286,10 +283,10 @@ export function ArtistsSection({ lang }: { lang: Language }) {
               )}
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#110807]/90 via-[#110807]/45 to-transparent p-3.5 text-[#efe5ce]">
                 <p className="font-editorial text-lg leading-tight text-[#efe5ce]">
-                  {hoveredArtist.name[lang]}
+                  {hoveredArtist.name[lang] || hoveredArtist.name.en}
                 </p>
                 <p className="font-kicker text-[10px] text-[#d3a347] mt-0.5">
-                  {hoveredArtist.role[lang]}
+                  {hoveredArtist.role[lang] || hoveredArtist.role.en}
                 </p>
               </div>
             </motion.div>

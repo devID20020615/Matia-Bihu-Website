@@ -1,0 +1,78 @@
+import { ArrowUpRight } from 'lucide-react';
+import { Language } from '../data/festivalData';
+import { CmsCustomBlockRecord } from '../types/cms';
+
+interface CustomBlocksSectionProps {
+  lang: Language;
+  blocks: CmsCustomBlockRecord[];
+}
+
+export function CustomBlocksSection({ lang, blocks }: CustomBlocksSectionProps) {
+  if (!blocks || blocks.length === 0) return null;
+
+  return (
+    <section
+      id="notices"
+      className="max-w-[1440px] mx-auto px-[4vw] py-[clamp(64px,8vw,120px)] border-t border-[var(--line)] grid grid-cols-1 lg:grid-cols-[1fr_4fr] gap-10 lg:gap-[3vw]"
+    >
+      <div className="lg:sticky lg:top-24 self-start text-[var(--mute)]">
+        <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
+          ✦
+        </span>
+        <span className="font-kicker block">
+          {lang === 'as' ? 'বিশেষ জাননী' : 'Festival Notices'}
+        </span>
+      </div>
+
+      <div className="space-y-12">
+        {blocks.map((block) => {
+          const isExternal = /^https?:\/\//i.test(block.ctaUrl);
+          return (
+            <article
+              key={block.id}
+              className="grid grid-cols-1 md:grid-cols-12 gap-7 items-center border-b border-[var(--line)] pb-12 last:border-b-0 last:pb-0"
+            >
+              <div className={block.image ? 'md:col-span-7 space-y-4' : 'md:col-span-12 space-y-4'}>
+                {block.kicker[lang] && (
+                  <p className="font-kicker text-[var(--crimson)]">{block.kicker[lang]}</p>
+                )}
+                <h2 className="font-editorial font-medium text-[clamp(30px,4vw,56px)] leading-[1.05] headline-balance">
+                  {block.title[lang] || block.title.en}
+                </h2>
+                {block.body[lang] && (
+                  <p className="text-[var(--mute)] leading-[1.75] max-w-2xl whitespace-pre-line">
+                    {block.body[lang]}
+                  </p>
+                )}
+                {block.ctaUrl && (block.ctaLabel[lang] || block.ctaLabel.en) && (
+                  <div className="pt-2">
+                    <a
+                      href={block.ctaUrl}
+                      target={isExternal ? '_blank' : undefined}
+                      rel={isExternal ? 'noopener noreferrer' : undefined}
+                      className="inline-flex items-center gap-2 font-editorial text-xl border-b border-[var(--crimson)] pb-1 text-[var(--ink)] hover:text-[var(--crimson)] transition-colors"
+                    >
+                      <span>{block.ctaLabel[lang] || block.ctaLabel.en}</span>
+                      <ArrowUpRight className="w-4 h-4" />
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {block.image && (
+                <div className="md:col-span-5 aspect-[4/3] overflow-hidden border border-[var(--line)] bg-[var(--surface)]">
+                  <img
+                    src={block.image}
+                    alt={block.title.en || 'Festival notice'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

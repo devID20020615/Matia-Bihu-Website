@@ -2,23 +2,30 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import QRCode from 'qrcode';
 import { Check, Copy, ExternalLink, X } from 'lucide-react';
-import {
-  Language,
-  SANMILANI_CONTACT,
-  UI_COPY,
-  formatNumberForLang,
-} from '../data/festivalData';
+import { Language, UI_COPY, formatNumberForLang } from '../data/festivalData';
+import { SiteStateData } from '../types/cms';
 import { JaapiMedallion } from './AssameseAnimations';
 
 interface UpiDonationModalProps {
   open: boolean;
   onClose: () => void;
   lang: Language;
+  donation: SiteStateData['donation'];
 }
 
-export function UpiDonationModal({ open, onClose, lang }: UpiDonationModalProps) {
+export function UpiDonationModal({
+  open,
+  onClose,
+  lang,
+  donation,
+}: UpiDonationModalProps) {
   const prefersReduced = useReducedMotion();
-  const [selectedPreset, setSelectedPreset] = useState<number>(501);
+  const presets =
+    donation.suggestedAmounts && donation.suggestedAmounts.length > 0
+      ? donation.suggestedAmounts
+      : [101, 251, 501, 1001];
+
+  const [selectedPreset, setSelectedPreset] = useState<number>(presets[2] ?? presets[0] ?? 501);
   const [customInput, setCustomInput] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
@@ -33,16 +40,15 @@ export function UpiDonationModal({ open, onClose, lang }: UpiDonationModalProps)
 
   const upiUri = useMemo(() => {
     const params = new URLSearchParams({
-      pa: SANMILANI_CONTACT.upiId,
-      pn: SANMILANI_CONTACT.payeeName,
+      pa: donation.upiId,
+      pn: donation.payeeName,
       am: String(effectiveAmount),
       cu: 'INR',
       tn: 'Rongali Bihu Contribution - Matia',
     });
     return `upi://pay?${params.toString()}`;
-  }, [effectiveAmount]);
+  }, [effectiveAmount, donation.upiId, donation.payeeName]);
 
-  // Generate crisp, real scannable UPI QR code data URL on amount change
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -81,13 +87,12 @@ export function UpiDonationModal({ open, onClose, lang }: UpiDonationModalProps)
 
   const handleCopyUpi = async () => {
     try {
-      await navigator.clipboard.writeText(SANMILANI_CONTACT.upiId);
+      await navigator.clipboard.writeText(donation.upiId);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
-      // Fallback copy via temporary input
       const temp = document.createElement('input');
-      temp.value = SANMILANI_CONTACT.upiId;
+      temp.value = donation.upiId;
       document.body.appendChild(temp);
       temp.select();
       document.execCommand('copy');
@@ -119,11 +124,9 @@ export function UpiDonationModal({ open, onClose, lang }: UpiDonationModalProps)
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-xl bg-[var(--bg)] text-[var(--ink)] border border-[var(--line-strong)] overflow-hidden max-h-[92svh] overflow-y-auto"
           >
-            {/* Top Gamosa Crimson Hairline Strip */}
             <div className="h-1.5 w-full bg-[var(--crimson)]" />
 
             <div className="p-6 sm:p-8 space-y-6">
-              {/* Header */}
               <div className="flex items-start justify-between gap-4">
                 <div className="flex items-center gap-4">
                   <JaapiMedallion size={44} scrollLinked={false} className="shrink-0" />
@@ -132,10 +135,10 @@ export function UpiDonationModal({ open, onClose, lang }: UpiDonationModalProps)
                       id="upi-modal-title"
                       className="font-editorial font-semibold text-2xl sm:text-3xl leading-tight"
                     >
-                      {UI_COPY.donation.title[lang]}
+                      {donation.title[lang] || UI_COPY.donation.title[lang]}
                     </h2>
                     <p className="text-sm text-[var(--mute)] mt-1 leading-relaxed">
-                      {UI_COPY.donation.subtitle[lang]}
+                      {donation.subtitle[lang] || UI_COPY.donation.subtitle[lang]}
                     </p>
                   </div>
                 </div>
@@ -150,14 +153,13 @@ export function UpiDonationModal({ open, onClose, lang }: UpiDonationModalProps)
                 </button>
               </div>
 
-              {/* Contribution Amount Controls */}
               <div className="space-y-3 border-t border-[var(--line)] pt-5">
                 <span className="block font-kicker text-[var(--mute)]">
                   {UI_COPY.donation.selectAmount[lang]}
                 </span>
 
                 <div className="grid grid-cols-4 gap-2">
-                  {SANMILANI_CONTACT.suggestedAmounts.map((amt) => {
+                  {presets.map((amt) => {
                     const isActive =
                       customInput.trim() === '' && selectedPreset === amt;
                     return (
@@ -206,13 +208,12 @@ export function UpiDonationModal({ open, onClose, lang }: UpiDonationModalProps)
                 </div>
               </div>
 
-              {/* Live Scannable UPI QR Code + Copyable Handle */}
               <div className="grid grid-cols-1 sm:grid-cols-[190px_1fr] gap-6 items-center border-t border-[var(--line)] pt-5">
                 <div className="mx-auto sm:mx-0 p-3 bg-[#f7f1e3] border border-[var(--line-strong)] inline-flex flex-col items-center">
                   {qrDataUrl ? (
                     <img
                       src={qrDataUrl}
-                      alt={`UPI QR code to donate ₹${effectiveAmount} to ${SANMILANI_CONTACT.payeeName}`}
+                      alt={`UPI QR code to donate ₹${effectiveAmount} to ${donation.payeeName}`}
                       width={164}
                       height={164}
                       className="block w-[164px] h-[164px]"
@@ -238,7 +239,7 @@ export function UpiDonationModal({ open, onClose, lang }: UpiDonationModalProps)
                     </span>
                     <div className="flex items-center justify-between gap-2 px-3 py-2 border border-[var(--line)] bg-[var(--surface)]/50">
                       <code className="text-sm font-mono text-[var(--ink)] truncate">
-                        {SANMILANI_CONTACT.upiId}
+                        {donation.upiId}
                       </code>
                       <button
                         type="button"

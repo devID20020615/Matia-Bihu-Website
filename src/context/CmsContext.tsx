@@ -1,0 +1,2113 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  User,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  BOOTSTRAPPED_OWNER_EMAIL,
+  OperationType,
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  testConnection,
+} from '../firebase';
+import {
+  ActivityChangeDiff,
+  ActivityLogRecord,
+  AdminInviteRecord,
+  AdminRole,
+  AdminUserRecord,
+  CmsArtistRecord,
+  CmsCommitteeRecord,
+  CmsCustomBlockRecord,
+  CmsMediaRecord,
+  CmsMomentRecord,
+  CmsReelRecord,
+  SiteRevisionRecord,
+  SiteStateData,
+  getDefaultArtists,
+  getDefaultCommittee,
+  getDefaultMoments,
+  getDefaultReels,
+  getDefaultSiteState,
+  makeSafeId,
+} from '../types/cms';
+
+export interface CmsContextValue {
+  // Auth & RBAC
+  user: User | null;
+  authLoading: boolean;
+  staffProfile: AdminUserRecord | null;
+  staffRole: AdminRole | null;
+  isAuthorizedStaff: boolean;
+  isSuperAdmin: boolean;
+  canPublish: boolean;
+  canManageUsers: boolean;
+  signInWithGoogle: () => Promise<void>;
+  signOutUser: () => Promise<void>;
+
+  // Live public data
+  publishedSite: SiteStateData;
+  publishedArtists: CmsArtistRecord[];
+  publishedReels: CmsReelRecord[];
+  publishedMoments: CmsMomentRecord[];
+  publishedCommittee: CmsCommitteeRecord[];
+  publishedBlocks: CmsCustomBlockRecord[];
+  isDbSeeded: boolean;
+  publicLoaded: boolean;
+
+  // Admin shared draft & full collections
+  draftSite: SiteStateData;
+  workingDraft: SiteStateData;
+  setWorkingDraft: React.Dispatch<React.SetStateAction<SiteStateData>>;
+  hasUnsavedLocalEdits: boolean;
+  hasUnpublishedChanges: boolean;
+  pendingDraftItemsCount: number;
+  draftVsLiveDiffs: ActivityChangeDiff[];
+  allArtists: CmsArtistRecord[];
+  allReels: CmsReelRecord[];
+  allMoments: CmsMomentRecord[];
+  allCommittee: CmsCommitteeRecord[];
+  allBlocks: CmsCustomBlockRecord[];
+  mediaLibrary: CmsMediaRecord[];
+  adminUsers: AdminUserRecord[];
+  adminInvites: AdminInviteRecord[];
+  activityLogs: ActivityLogRecord[];
+  revisions: SiteRevisionRecord[];
+  seeding: boolean;
+  saving: boolean;
+
+  // Seed & Publishing Actions
+  seedDatabaseIfEmpty: (forceReset?: boolean) => Promise<void>;
+  saveDraftSite: (next?: SiteStateData, summary?: string, moduleName?: string) => Promise<void>;
+  discardDraftChanges: () => Promise<void>;
+  publishDraftSite: (label?: string, overrideState?: SiteStateData) => Promise<{ publishedItems: number; version: number }>;
+  restoreRevision: (revision: SiteRevisionRecord, publishImmediately?: boolean) => Promise<void>;
+  deleteRevision: (revision: SiteRevisionRecord) => Promise<void>;
+  deleteAllRevisions: (targets: SiteRevisionRecord[]) => Promise<void>;
+  computeSnapshotDiffs: (
+    before?: Partial<SiteStateData> | null,
+    after?: Partial<SiteStateData> | null
+  ) => ActivityChangeDiff[];
+
+  // Content CRUD
+  saveArtist: (item: CmsArtistRecord) => Promise<void>;
+  deleteArtist: (item: CmsArtistRecord) => Promise<void>;
+  reorderArtists: (ordered: CmsArtistRecord[]) => Promise<void>;
+
+  saveReel: (item: CmsReelRecord) => Promise<void>;
+  deleteReel: (item: CmsReelRecord) => Promise<void>;
+  reorderReels: (ordered: CmsReelRecord[]) => Promise<void>;
+
+  saveMoment: (item: CmsMomentRecord) => Promise<void>;
+  deleteMoment: (item: CmsMomentRecord) => Promise<void>;
+  reorderMoments: (ordered: CmsMomentRecord[]) => Promise<void>;
+
+  saveCommitteeMember: (item: CmsCommitteeRecord) => Promise<void>;
+  deleteCommitteeMember: (item: CmsCommitteeRecord) => Promise<void>;
+  reorderCommittee: (ordered: CmsCommitteeRecord[]) => Promise<void>;
+
+  saveCustomBlock: (item: CmsCustomBlockRecord) => Promise<void>;
+  deleteCustomBlock: (item: CmsCustomBlockRecord) => Promise<void>;
+  reorderCustomBlocks: (ordered: CmsCustomBlockRecord[]) => Promise<void>;
+
+  // Media CRUD
+  addMediaAsset: (asset: Omit<CmsMediaRecord, 'id' | 'createdAt' | 'uploadedBy'>) => Promise<CmsMediaRecord>;
+  updateMediaAsset: (id: string, patch: Partial<Pick<CmsMediaRecord, 'name' | 'category' | 'url' | 'alt' | 'width' | 'height' | 'sizeBytes'>>) => Promise<void>;
+  deleteMediaAsset: (asset: CmsMediaRecord) => Promise<void>;
+
+  // Admin Users & Invites CRUD
+  inviteAdminUser: (email: string, displayName: string, role: AdminRole, phone?: string) => Promise<AdminInviteRecord>;
+  updateAdminUserRecord: (uid: string, patch: { displayName: string; photoUrl: string; role: AdminRole; active: boolean }) => Promise<void>;
+  removeAdminUserRecord: (admin: AdminUserRecord) => Promise<void>;
+  removeAdminInviteRecord: (invite: AdminInviteRecord) => Promise<void>;
+}
+
+const CmsContext = createContext<CmsContextValue | null>(null);
+
+function tsToMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'number') return ts;
+  if (typeof ts === 'object' && ts !== null) {
+    const maybe = ts as { toMillis?: () => number; seconds?: number };
+    if (typeof maybe.toMillis === 'function') return maybe.toMillis();
+    if (typeof maybe.seconds === 'number') return maybe.seconds * 1000;
+  }
+  return 0;
+}
+
+function formatDiffValue(val: unknown): string {
+  if (val === undefined || val === null || val === '') return '(empty)';
+  if (typeof val === 'string') {
+    if (val.startsWith('data:image/')) {
+      return `[Uploaded Image · ${Math.round((val.length * 3) / 4 / 1024)}KB]`;
+    }
+    return val.length > 140 ? `${val.slice(0, 137)}…` : val;
+  }
+  if (typeof val === 'boolean') return val ? 'Enabled' : 'Disabled';
+  if (typeof val === 'number') return String(val);
+  try {
+    const str = JSON.stringify(val);
+    return str.length > 140 ? `${str.slice(0, 137)}…` : str;
+  } catch {
+    return String(val);
+  }
+}
+
+function getArrayItemTag(item: unknown, index: number): string {
+  if (item && typeof item === 'object') {
+    const obj = item as Record<string, unknown>;
+    if (typeof obj.label === 'string' && obj.label.trim()) return obj.label.trim();
+    if (obj.label && typeof obj.label === 'object' && typeof (obj.label as { en?: string }).en === 'string') {
+      return (obj.label as { en: string }).en;
+    }
+    if (obj.question && typeof obj.question === 'object' && typeof (obj.question as { en?: string }).en === 'string') {
+      const q = (obj.question as { en: string }).en;
+      return q.length > 28 ? `${q.slice(0, 25)}…` : q;
+    }
+    if (typeof obj.key === 'string' && obj.key.trim()) return obj.key.trim();
+    if (typeof obj.id === 'string' && obj.id.trim()) return obj.id.trim();
+  }
+  return `#${index + 1}`;
+}
+
+function computeFieldDiffs(
+  beforeObj: Record<string, unknown> | null | undefined,
+  afterObj: Record<string, unknown> | null | undefined,
+  prefix = '',
+  out: ActivityChangeDiff[] = []
+): ActivityChangeDiff[] {
+  if (out.length >= 40) return out;
+  const skipKeys = new Set(['updatedAt', 'updatedBy', 'updatedByEmail', 'createdAt', 'uploadedBy', 'id', 'version']);
+
+  const b = beforeObj || {};
+  const a = afterObj || {};
+  const keys = Array.from(new Set([...Object.keys(b), ...Object.keys(a)]));
+
+  for (const key of keys) {
+    if (out.length >= 40) break;
+    if (skipKeys.has(key)) continue;
+
+    const path = prefix ? `${prefix}.${key}` : key;
+    const prevVal = b[key];
+    const nextVal = a[key];
+
+    if (prevVal === nextVal) continue;
+
+    const prevIsPlainObj =
+      prevVal !== null && typeof prevVal === 'object' && !Array.isArray(prevVal);
+    const nextIsPlainObj =
+      nextVal !== null && typeof nextVal === 'object' && !Array.isArray(nextVal);
+
+    if (prevIsPlainObj && nextIsPlainObj) {
+      computeFieldDiffs(
+        prevVal as Record<string, unknown>,
+        nextVal as Record<string, unknown>,
+        path,
+        out
+      );
+      continue;
+    }
+
+    if (Array.isArray(prevVal) || Array.isArray(nextVal)) {
+      const pArr = Array.isArray(prevVal) ? prevVal : [];
+      const nArr = Array.isArray(nextVal) ? nextVal : [];
+      const pStr = JSON.stringify(pArr);
+      const nStr = JSON.stringify(nArr);
+      if (pStr !== nStr) {
+        if (pArr.length !== nArr.length) {
+          out.push({
+            field: `${path}.count`,
+            before: `${pArr.length} item${pArr.length === 1 ? '' : 's'}`,
+            after: `${nArr.length} item${nArr.length === 1 ? '' : 's'}`,
+          });
+        }
+        const maxLen = Math.min(20, Math.max(pArr.length, nArr.length));
+        for (let i = 0; i < maxLen; i++) {
+          if (out.length >= 40) break;
+          const pItem = pArr[i];
+          const nItem = nArr[i];
+          if (JSON.stringify(pItem) === JSON.stringify(nItem)) continue;
+          const itemTag = getArrayItemTag(nItem ?? pItem, i);
+          if (
+            pItem &&
+            nItem &&
+            typeof pItem === 'object' &&
+            typeof nItem === 'object' &&
+            !Array.isArray(pItem) &&
+            !Array.isArray(nItem)
+          ) {
+            computeFieldDiffs(
+              pItem as Record<string, unknown>,
+              nItem as Record<string, unknown>,
+              `${path}[${itemTag}]`,
+              out
+            );
+          } else {
+            out.push({
+              field: `${path}[${itemTag}]`,
+              before: formatDiffValue(pItem),
+              after: formatDiffValue(nItem),
+            });
+          }
+        }
+      }
+      continue;
+    }
+
+    const beforeStr = formatDiffValue(prevVal);
+    const afterStr = formatDiffValue(nextVal);
+    if (beforeStr !== afterStr) {
+      out.push({ field: path, before: beforeStr, after: afterStr });
+    }
+  }
+
+  return out;
+}
+
+function normalizeSectionsWithDefaults(
+  rawSections: SiteStateData['sections'] | undefined,
+  defSections: SiteStateData['sections']
+): SiteStateData['sections'] {
+  if (!Array.isArray(rawSections) || rawSections.length === 0) {
+    return defSections;
+  }
+  const cloned = rawSections.map((s) => ({ ...s }));
+  const hasFaq = cloned.some((s) => s.key === 'faq');
+  if (!hasFaq) {
+    const defFaqSec = defSections.find((s) => s.key === 'faq') || {
+      id: 'sec-faq',
+      key: 'faq' as const,
+      label: 'Frequently Asked Questions (FAQ)',
+      visible: true,
+      order: 7,
+    };
+    const footerIdx = cloned.findIndex((s) => s.key === 'footer');
+    if (footerIdx >= 0) {
+      cloned.splice(footerIdx, 0, { ...defFaqSec });
+    } else {
+      cloned.push({ ...defFaqSec });
+    }
+    return cloned.map((s, idx) => ({ ...s, order: idx + 1 }));
+  }
+  return cloned;
+}
+
+function mergeSiteStateWithDefaults(raw: Partial<SiteStateData> | null | undefined): SiteStateData {
+  const def = getDefaultSiteState();
+  if (!raw) return def;
+  const defFaq = def.footer.faq!;
+  const rawFaq = raw.footer?.faq;
+  const mergedFaq = {
+    chapterLabel: rawFaq?.chapterLabel || defFaq.chapterLabel,
+    headingPrefix: rawFaq?.headingPrefix || defFaq.headingPrefix,
+    headingItalic: rawFaq?.headingItalic || defFaq.headingItalic,
+    items: Array.isArray(rawFaq?.items) && rawFaq.items.length > 0 ? rawFaq.items : defFaq.items,
+  };
+
+  return {
+    version: typeof raw.version === 'number' ? raw.version : def.version,
+    brand: raw.brand?.en !== undefined ? raw.brand : def.brand,
+    logoUrl: typeof raw.logoUrl === 'string' && raw.logoUrl ? raw.logoUrl : def.logoUrl,
+    hero: { ...def.hero, ...(raw.hero || {}) },
+    story: {
+      ...def.story,
+      ...(raw.story || {}),
+      stats: Array.isArray(raw.story?.stats) && raw.story.stats.length > 0 ? raw.story.stats : def.story.stats,
+    },
+    artistsSection: { ...def.artistsSection, ...(raw.artistsSection || {}) },
+    momentsSection: { ...def.momentsSection, ...(raw.momentsSection || {}) },
+    committeeSection: { ...def.committeeSection, ...(raw.committeeSection || {}) },
+    footer: {
+      ...def.footer,
+      ...(raw.footer || {}),
+      faq: mergedFaq,
+    },
+    appearance: {
+      ...def.appearance,
+      ...(raw.appearance || {}),
+      light: { ...def.appearance.light, ...(raw.appearance?.light || {}) },
+      dark: { ...def.appearance.dark, ...(raw.appearance?.dark || {}) },
+      features: { ...def.appearance.features, ...(raw.appearance?.features || {}) },
+    },
+    navigation: Array.isArray(raw.navigation) ? raw.navigation : def.navigation,
+    sections: normalizeSectionsWithDefaults(raw.sections, def.sections),
+    socialPlatforms: Array.isArray(raw.socialPlatforms) ? raw.socialPlatforms : def.socialPlatforms,
+    donation: { ...def.donation, ...(raw.donation || {}) },
+    announcementBar: { ...def.announcementBar, ...(raw.announcementBar || {}) },
+    promoPopup: { ...def.promoPopup, ...(raw.promoPopup || {}) },
+    updatedAt: raw.updatedAt,
+    updatedBy: raw.updatedBy,
+    updatedByEmail: raw.updatedByEmail,
+  };
+}
+
+function sanitizeSiteSnapshot(state: SiteStateData, stripHugeInlineImages = false): SiteStateData {
+  const cleaned = JSON.parse(
+    JSON.stringify({
+      version: Math.max(1, Math.min(1000, Number(state.version) || 1)),
+      brand: { en: (state.brand?.en || '').slice(0, 120), as: (state.brand?.as || '').slice(0, 120) },
+      logoUrl: state.logoUrl || '',
+      hero: state.hero,
+      story: state.story,
+      artistsSection: state.artistsSection,
+      momentsSection: state.momentsSection,
+      committeeSection: state.committeeSection,
+      footer: state.footer,
+      appearance: state.appearance,
+      navigation: (state.navigation || []).slice(0, 16),
+      sections: (state.sections || []).slice(0, 20),
+      socialPlatforms: (state.socialPlatforms || []).slice(0, 16),
+      donation: state.donation,
+      announcementBar: state.announcementBar,
+      promoPopup: state.promoPopup,
+    })
+  ) as SiteStateData;
+
+  if (stripHugeInlineImages) {
+    if (cleaned.logoUrl?.startsWith('data:image/') && cleaned.logoUrl.length > 150_000) {
+      cleaned.logoUrl = '';
+    }
+    if (cleaned.hero?.backgroundImage?.startsWith('data:image/') && cleaned.hero.backgroundImage.length > 150_000) {
+      cleaned.hero.backgroundImage = '';
+    }
+    if (cleaned.story?.featuredImage?.startsWith('data:image/') && cleaned.story.featuredImage.length > 150_000) {
+      cleaned.story.featuredImage = '';
+    }
+    if (cleaned.promoPopup?.imageUrl?.startsWith('data:image/') && cleaned.promoPopup.imageUrl.length > 150_000) {
+      cleaned.promoPopup.imageUrl = '';
+    }
+  }
+
+  return cleaned;
+}
+
+function serializeSiteStateForWrite(state: SiteStateData, user: User) {
+  // Strip all undefined values recursively so Firestore never throws Unsupported field value
+  const clean = sanitizeSiteSnapshot(state, false);
+  return {
+    version: clean.version,
+    brand: clean.brand,
+    logoUrl: clean.logoUrl,
+    hero: clean.hero,
+    story: clean.story,
+    artistsSection: clean.artistsSection,
+    momentsSection: clean.momentsSection,
+    committeeSection: clean.committeeSection,
+    footer: clean.footer,
+    appearance: clean.appearance,
+    navigation: clean.navigation,
+    sections: clean.sections,
+    socialPlatforms: clean.socialPlatforms,
+    donation: clean.donation,
+    announcementBar: clean.announcementBar,
+    promoPopup: clean.promoPopup,
+    updatedAt: serverTimestamp(),
+    updatedBy: user.uid,
+    updatedByEmail: (user.email || '').slice(0, 200),
+  };
+}
+
+function logSnapshotError(error: unknown, op: OperationType, path: string) {
+  try {
+    handleFirestoreError(error, op, path);
+  } catch {
+    // Already logged structured JSON diagnostics
+  }
+}
+
+export function CmsProvider({ children }: { children: React.ReactNode }) {
+  const defaultSite = useMemo(() => getDefaultSiteState(), []);
+  const defaultArtists = useMemo(() => getDefaultArtists(), []);
+  const defaultReels = useMemo(() => getDefaultReels(), []);
+  const defaultMoments = useMemo(() => getDefaultMoments(), []);
+  const defaultCommittee = useMemo(() => getDefaultCommittee(), []);
+
+  // Auth state
+  const [user, setUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [staffProfile, setStaffProfile] = useState<AdminUserRecord | null>(null);
+
+  // Public state
+  const [rawPublishedSite, setRawPublishedSite] = useState<SiteStateData | null>(null);
+  const [rawPublishedArtists, setRawPublishedArtists] = useState<CmsArtistRecord[] | null>(null);
+  const [rawPublishedReels, setRawPublishedReels] = useState<CmsReelRecord[] | null>(null);
+  const [rawPublishedMoments, setRawPublishedMoments] = useState<CmsMomentRecord[] | null>(null);
+  const [rawPublishedCommittee, setRawPublishedCommittee] = useState<CmsCommitteeRecord[] | null>(null);
+  const [rawPublishedBlocks, setRawPublishedBlocks] = useState<CmsCustomBlockRecord[]>([]);
+  const [publicLoaded, setPublicLoaded] = useState(false);
+
+  // Admin state
+  const [rawDraftSite, setRawDraftSite] = useState<SiteStateData | null>(null);
+  const [workingDraft, setWorkingDraft] = useState<SiteStateData>(defaultSite);
+  const lastRemoteDraftHashRef = useRef<string>('');
+
+  const [allArtists, setAllArtists] = useState<CmsArtistRecord[]>([]);
+  const [allReels, setAllReels] = useState<CmsReelRecord[]>([]);
+  const [allMoments, setAllMoments] = useState<CmsMomentRecord[]>([]);
+  const [allCommittee, setAllCommittee] = useState<CmsCommitteeRecord[]>([]);
+  const [allBlocks, setAllBlocks] = useState<CmsCustomBlockRecord[]>([]);
+  const [mediaLibrary, setMediaLibrary] = useState<CmsMediaRecord[]>([]);
+  const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
+  const [adminInvites, setAdminInvites] = useState<AdminInviteRecord[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLogRecord[]>([]);
+  const [revisions, setRevisions] = useState<SiteRevisionRecord[]>([]);
+
+  const [seeding, setSeeding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const autoSeedTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    void testConnection();
+  }, []);
+
+  // Public Firestore listeners
+  useEffect(() => {
+    const unsubs: (() => void)[] = [];
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'site_state', 'published'),
+        (snap) => {
+          if (snap.exists()) {
+            setRawPublishedSite(mergeSiteStateWithDefaults(snap.data() as Partial<SiteStateData>));
+          } else {
+            setRawPublishedSite(null);
+          }
+          setPublicLoaded(true);
+        },
+        (err) => {
+          logSnapshotError(err, OperationType.GET, 'site_state/published');
+          setPublicLoaded(true);
+        }
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'cms_artists'), where('status', '==', 'published'), where('visible', '==', true)),
+        (snap) => {
+          setRawPublishedArtists(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsArtistRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_artists')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'cms_reels'), where('status', '==', 'published'), where('visible', '==', true)),
+        (snap) => {
+          setRawPublishedReels(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsReelRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_reels')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'cms_moments'), where('status', '==', 'published'), where('visible', '==', true)),
+        (snap) => {
+          setRawPublishedMoments(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsMomentRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_moments')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'cms_committee'), where('status', '==', 'published'), where('visible', '==', true)),
+        (snap) => {
+          setRawPublishedCommittee(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCommitteeRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_committee')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'cms_blocks'), where('status', '==', 'published'), where('visible', '==', true)),
+        (snap) => {
+          setRawPublishedBlocks(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCustomBlockRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_blocks')
+      )
+    );
+
+    return () => unsubs.forEach((u) => u());
+  }, []);
+
+  // Auth listener & staff resolution
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      if (!nextUser || !nextUser.emailVerified || !nextUser.email) {
+        setStaffProfile(null);
+        setAuthLoading(false);
+        return;
+      }
+
+      setAuthLoading(true);
+      const emailLower = nextUser.email.toLowerCase();
+
+      try {
+        const adminRef = doc(db, 'admins', nextUser.uid);
+        const adminSnap = await getDoc(adminRef);
+
+        if (adminSnap.exists()) {
+          const data = adminSnap.data() as Omit<AdminUserRecord, 'id'>;
+          setStaffProfile({ id: adminSnap.id, ...data });
+        } else if (emailLower === BOOTSTRAPPED_OWNER_EMAIL.toLowerCase()) {
+          const payload = {
+            uid: nextUser.uid,
+            email: emailLower,
+            displayName: nextUser.displayName || 'Sanmilani Super Admin',
+            photoUrl: nextUser.photoURL || '',
+            role: 'super_admin' as AdminRole,
+            active: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+            updatedBy: nextUser.uid,
+          };
+          await setDoc(adminRef, payload);
+          setStaffProfile({
+            id: nextUser.uid,
+            uid: nextUser.uid,
+            email: emailLower,
+            displayName: payload.displayName,
+            photoUrl: payload.photoUrl,
+            role: 'super_admin',
+            active: true,
+          });
+        } else {
+          const inviteRef = doc(db, 'admin_invites', emailLower);
+          const inviteSnap = await getDoc(inviteRef);
+          if (inviteSnap.exists() && inviteSnap.data()?.active === true) {
+            const inviteData = inviteSnap.data() as Omit<AdminInviteRecord, 'id'>;
+            const payload = {
+              uid: nextUser.uid,
+              email: emailLower,
+              displayName: nextUser.displayName || inviteData.displayName || emailLower.split('@')[0],
+              photoUrl: nextUser.photoURL || '',
+              role: inviteData.role,
+              active: true,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+              updatedBy: nextUser.uid,
+            };
+            await setDoc(adminRef, payload);
+            setStaffProfile({
+              id: nextUser.uid,
+              uid: nextUser.uid,
+              email: emailLower,
+              displayName: payload.displayName,
+              photoUrl: payload.photoUrl,
+              role: inviteData.role,
+              active: true,
+            });
+          } else {
+            setStaffProfile(null);
+          }
+        }
+      } catch (err) {
+        logSnapshotError(err, OperationType.GET, `admins/${nextUser.uid}`);
+        setStaffProfile(null);
+      } finally {
+        setAuthLoading(false);
+      }
+    });
+
+    return () => unsub();
+  }, []);
+
+  const isOwnerEmail = Boolean(
+    user?.emailVerified && user.email?.toLowerCase() === BOOTSTRAPPED_OWNER_EMAIL.toLowerCase()
+  );
+  const isAuthorizedStaff = Boolean(
+    user?.emailVerified && (isOwnerEmail || (staffProfile && staffProfile.active))
+  );
+  const staffRole: AdminRole | null = isOwnerEmail
+    ? 'super_admin'
+    : staffProfile?.active
+      ? staffProfile.role
+      : null;
+  const isSuperAdmin = staffRole === 'super_admin';
+  const canPublish = staffRole === 'super_admin' || staffRole === 'admin';
+  const canManageUsers = staffRole === 'super_admin';
+
+  // Admin-only listeners
+  useEffect(() => {
+    if (!isAuthorizedStaff) {
+      setRawDraftSite(null);
+      setAllArtists([]);
+      setAllReels([]);
+      setAllMoments([]);
+      setAllCommittee([]);
+      setAllBlocks([]);
+      setMediaLibrary([]);
+      setAdminUsers([]);
+      setAdminInvites([]);
+      setActivityLogs([]);
+      setRevisions([]);
+      return;
+    }
+
+    const unsubs: (() => void)[] = [];
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'site_state', 'draft'),
+        (snap) => {
+          if (snap.exists()) {
+            const merged = mergeSiteStateWithDefaults(snap.data() as Partial<SiteStateData>);
+            setRawDraftSite(merged);
+            const remoteHash = JSON.stringify(sanitizeSiteSnapshot(merged));
+            if (remoteHash !== lastRemoteDraftHashRef.current) {
+              lastRemoteDraftHashRef.current = remoteHash;
+              setWorkingDraft(merged);
+            }
+          } else {
+            setRawDraftSite(null);
+          }
+        },
+        (err) => logSnapshotError(err, OperationType.GET, 'site_state/draft')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'cms_artists'),
+        (snap) => {
+          setAllArtists(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsArtistRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_artists')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'cms_reels'),
+        (snap) => {
+          setAllReels(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsReelRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_reels')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'cms_moments'),
+        (snap) => {
+          setAllMoments(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsMomentRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_moments')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'cms_committee'),
+        (snap) => {
+          setAllCommittee(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCommitteeRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_committee')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'cms_blocks'),
+        (snap) => {
+          setAllBlocks(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCustomBlockRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_blocks')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'cms_media'),
+        (snap) => {
+          setMediaLibrary(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsMediaRecord, 'id'>) }))
+              .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt))
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_media')
+      )
+    );
+
+    // SUPER ADMIN & ADMIN ONLY: Staff roster, email invitations, and published revisions
+    if (canPublish) {
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'admins'),
+          (snap) => {
+            setAdminUsers(
+              snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<AdminUserRecord, 'id'>) }))
+                .sort((a, b) => a.email.localeCompare(b.email))
+            );
+          },
+          (err) => logSnapshotError(err, OperationType.LIST, 'admins')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'admin_invites'),
+          (snap) => {
+            setAdminInvites(
+              snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<AdminInviteRecord, 'id'>) }))
+                .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt))
+            );
+          },
+          (err) => logSnapshotError(err, OperationType.LIST, 'admin_invites')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'cms_revisions'),
+          (snap) => {
+            setRevisions(
+              snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<SiteRevisionRecord, 'id'>) }))
+                .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt))
+                .slice(0, 30)
+            );
+          },
+          (err) => logSnapshotError(err, OperationType.LIST, 'cms_revisions')
+        )
+      );
+    } else {
+      setAdminUsers([]);
+      setAdminInvites([]);
+      setRevisions([]);
+    }
+
+    // STRICTLY SUPER ADMIN ONLY: Activity Logs listener
+    if (isSuperAdmin) {
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'cms_activity_logs'),
+          (snap) => {
+            setActivityLogs(
+              snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<ActivityLogRecord, 'id'>) }))
+                .sort((a, b) => tsToMillis(b.timestamp) - tsToMillis(a.timestamp))
+                .slice(0, 300)
+            );
+          },
+          (err) => logSnapshotError(err, OperationType.LIST, 'cms_activity_logs')
+        )
+      );
+    } else {
+      setActivityLogs([]);
+    }
+
+    return () => unsubs.forEach((u) => u());
+  }, [isAuthorizedStaff, isSuperAdmin, canPublish]);
+
+  // Keep workingDraft aligned with publishedSite if draft doesn't exist yet
+  useEffect(() => {
+    if (!rawDraftSite && rawPublishedSite && !lastRemoteDraftHashRef.current) {
+      setWorkingDraft(rawPublishedSite);
+    }
+  }, [rawDraftSite, rawPublishedSite]);
+
+  const logActivity = useCallback(
+    async (
+      action: string,
+      module: string,
+      targetTitle: string,
+      details = '',
+      changes: ActivityChangeDiff[] = []
+    ) => {
+      if (!user || !staffRole) return;
+      const logId = makeSafeId('log');
+      const actorName = (staffProfile?.displayName || user.displayName || user.email?.split('@')[0] || 'Staff').slice(0, 120);
+      const safeChanges = changes.slice(0, 40).map((c) => ({
+        field: String(c.field || '').slice(0, 120),
+        before: String(c.before ?? '').slice(0, 220),
+        after: String(c.after ?? '').slice(0, 220),
+      }));
+
+      try {
+        await setDoc(doc(db, 'cms_activity_logs', logId), {
+          action: action.slice(0, 64),
+          module: module.slice(0, 64),
+          targetTitle: (targetTitle || 'Untitled').slice(0, 200),
+          details: details.slice(0, 1000),
+          changes: safeChanges,
+          actorUid: user.uid,
+          actorEmail: (user.email || '').slice(0, 200),
+          actorName,
+          actorRole: staffRole,
+          timestamp: serverTimestamp(),
+        });
+      } catch (err) {
+        logSnapshotError(err, OperationType.CREATE, `cms_activity_logs/${logId}`);
+      }
+    },
+    [user, staffRole, staffProfile?.displayName]
+  );
+
+  const seedDatabaseIfEmpty = useCallback(
+    async (forceReset = false) => {
+      if (!user || !canPublish) return;
+      setSeeding(true);
+      try {
+        const pubRef = doc(db, 'site_state', 'published');
+        const pubSnap = await getDoc(pubRef);
+        if (pubSnap.exists() && !forceReset) {
+          setSeeding(false);
+          return;
+        }
+
+        const batch = writeBatch(db);
+        const baseSite = getDefaultSiteState();
+        const serializedSite = serializeSiteStateForWrite(baseSite, user);
+
+        batch.set(doc(db, 'site_state', 'draft'), serializedSite);
+        batch.set(doc(db, 'site_state', 'published'), serializedSite);
+
+        for (const a of getDefaultArtists()) {
+          batch.set(doc(db, 'cms_artists', a.id), {
+            name: a.name,
+            role: a.role,
+            highlight: a.highlight,
+            image: a.image,
+            motif: a.motif,
+            tone: a.tone,
+            status: a.status,
+            visible: a.visible,
+            order: a.order,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        }
+
+        for (const r of getDefaultReels()) {
+          batch.set(doc(db, 'cms_reels', r.id), {
+            shortcode: r.shortcode,
+            url: r.url,
+            platform: r.platform,
+            caption: r.caption,
+            fallbackImage: r.fallbackImage,
+            status: r.status,
+            visible: r.visible,
+            order: r.order,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        }
+
+        for (const m of getDefaultMoments()) {
+          batch.set(doc(db, 'cms_moments', m.id), {
+            frameNo: m.frameNo,
+            caption: m.caption,
+            location: m.location,
+            year: m.year,
+            aspectRatio: m.aspectRatio,
+            layoutSpan: m.layoutSpan,
+            image: m.image,
+            motif: m.motif,
+            tone: m.tone,
+            status: m.status,
+            visible: m.visible,
+            order: m.order,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        }
+
+        for (const c of getDefaultCommittee()) {
+          batch.set(doc(db, 'cms_committee', c.id), {
+            name: c.name,
+            role: c.role,
+            wing: c.wing,
+            status: c.status,
+            visible: c.visible,
+            order: c.order,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        }
+
+        await batch.commit();
+        await logActivity(
+          forceReset ? 'reset_defaults' : 'seed_database',
+          'system',
+          'Matia Anchalik Rongali Bihu Sanmilani CMS',
+          'Initialized Firestore collections with official festival content'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'site_state/published');
+      } finally {
+        setSeeding(false);
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  useEffect(() => {
+    if (
+      publicLoaded &&
+      isAuthorizedStaff &&
+      canPublish &&
+      rawPublishedSite === null &&
+      !autoSeedTriggeredRef.current
+    ) {
+      autoSeedTriggeredRef.current = true;
+      void seedDatabaseIfEmpty(false);
+    }
+  }, [publicLoaded, isAuthorizedStaff, canPublish, rawPublishedSite, seedDatabaseIfEmpty]);
+
+  const signInWithGoogle = useCallback(async () => {
+    await signInWithPopup(auth, googleProvider);
+  }, []);
+
+  const signOutUser = useCallback(async () => {
+    await signOut(auth);
+  }, []);
+
+  const saveDraftSite = useCallback(
+    async (next?: SiteStateData, summary = 'Updated site draft', moduleName = 'site_state') => {
+      if (!user) throw new Error('Not authenticated');
+      const targetState = next || workingDraft;
+      const previousState = rawDraftSite || rawPublishedSite || defaultSite;
+      const diffs = computeFieldDiffs(
+        sanitizeSiteSnapshot(previousState) as unknown as Record<string, unknown>,
+        sanitizeSiteSnapshot(targetState) as unknown as Record<string, unknown>
+      );
+
+      setSaving(true);
+      try {
+        const payload = serializeSiteStateForWrite(targetState, user);
+        await setDoc(doc(db, 'site_state', 'draft'), payload);
+        const savedHash = JSON.stringify(sanitizeSiteSnapshot(targetState));
+        lastRemoteDraftHashRef.current = savedHash;
+        setWorkingDraft(targetState);
+        await logActivity(
+          'save_draft',
+          moduleName,
+          'Site Draft',
+          diffs.length > 0 ? `${summary} (${diffs.length} field${diffs.length === 1 ? '' : 's'} modified)` : summary,
+          diffs
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'site_state/draft');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [user, workingDraft, rawDraftSite, rawPublishedSite, defaultSite, logActivity]
+  );
+
+  const discardDraftChanges = useCallback(async () => {
+    if (!user) throw new Error('Not authenticated');
+    const liveState = rawPublishedSite || defaultSite;
+    const diffs = computeFieldDiffs(
+      sanitizeSiteSnapshot(workingDraft) as unknown as Record<string, unknown>,
+      sanitizeSiteSnapshot(liveState) as unknown as Record<string, unknown>
+    );
+
+    setSaving(true);
+    try {
+      const payload = serializeSiteStateForWrite(liveState, user);
+      await setDoc(doc(db, 'site_state', 'draft'), payload);
+      const savedHash = JSON.stringify(sanitizeSiteSnapshot(liveState));
+      lastRemoteDraftHashRef.current = savedHash;
+      setWorkingDraft(liveState);
+      await logActivity(
+        'discard_draft',
+        'site_state',
+        'Site Draft Reset to Live',
+        `Discarded unpublished draft changes and synced draft to Live Version v${liveState.version}`,
+        diffs
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'site_state/draft');
+    } finally {
+      setSaving(false);
+    }
+  }, [user, rawPublishedSite, defaultSite, workingDraft, logActivity]);
+
+  const computeSnapshotDiffs = useCallback(
+    (
+      before?: Partial<SiteStateData> | null,
+      after?: Partial<SiteStateData> | null
+    ): ActivityChangeDiff[] => {
+      const mergedBefore = sanitizeSiteSnapshot(mergeSiteStateWithDefaults(before));
+      const mergedAfter = sanitizeSiteSnapshot(mergeSiteStateWithDefaults(after));
+      return computeFieldDiffs(
+        mergedBefore as unknown as Record<string, unknown>,
+        mergedAfter as unknown as Record<string, unknown>
+      );
+    },
+    []
+  );
+
+  const publishDraftSite = useCallback(
+    async (
+      label = 'Published website update',
+      overrideState?: SiteStateData
+    ): Promise<{ publishedItems: number; version: number }> => {
+      if (!user || !canPublish) {
+        throw new Error('Publishing requires Admin or Super Admin role.');
+      }
+
+      setSaving(true);
+      try {
+        const previousPublished = rawPublishedSite || defaultSite;
+        // Always publish the latest workingDraft (even if the user didn't click Save Draft first!)
+        const sourceDraft = overrideState || workingDraft || rawDraftSite || previousPublished;
+        const nextVersion = Math.min(1000, (previousPublished.version || 1) + 1);
+        const bumped: SiteStateData = {
+          ...sourceDraft,
+          version: nextVersion,
+        };
+
+        const diffs = computeFieldDiffs(
+          sanitizeSiteSnapshot(previousPublished) as unknown as Record<string, unknown>,
+          sanitizeSiteSnapshot(bumped) as unknown as Record<string, unknown>
+        );
+
+        const payload = serializeSiteStateForWrite(bumped, user);
+
+        // 1. Write site_state/draft + site_state/published AND promote any pending 'draft' records to 'published'
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'site_state', 'draft'), payload);
+        batch.set(doc(db, 'site_state', 'published'), payload);
+
+        let promotedCount = 0;
+        const promotedNames: string[] = [];
+
+        for (const a of allArtists) {
+          if (a.status === 'draft') {
+            batch.update(doc(db, 'cms_artists', a.id), {
+              status: 'published',
+              updatedAt: serverTimestamp(),
+              updatedBy: user.uid,
+            });
+            promotedCount += 1;
+            promotedNames.push(`Artist: ${a.name.en || a.id}`);
+          }
+        }
+        for (const r of allReels) {
+          if (r.status === 'draft') {
+            batch.update(doc(db, 'cms_reels', r.id), {
+              status: 'published',
+              updatedAt: serverTimestamp(),
+              updatedBy: user.uid,
+            });
+            promotedCount += 1;
+            promotedNames.push(`Reel: ${r.caption.en || r.shortcode}`);
+          }
+        }
+        for (const m of allMoments) {
+          if (m.status === 'draft') {
+            batch.update(doc(db, 'cms_moments', m.id), {
+              status: 'published',
+              updatedAt: serverTimestamp(),
+              updatedBy: user.uid,
+            });
+            promotedCount += 1;
+            promotedNames.push(`Moment #${m.frameNo}`);
+          }
+        }
+        for (const c of allCommittee) {
+          if (c.status === 'draft') {
+            batch.update(doc(db, 'cms_committee', c.id), {
+              status: 'published',
+              updatedAt: serverTimestamp(),
+              updatedBy: user.uid,
+            });
+            promotedCount += 1;
+            promotedNames.push(`Committee: ${c.name.en || c.id}`);
+          }
+        }
+        for (const b of allBlocks) {
+          if (b.status === 'draft') {
+            batch.update(doc(db, 'cms_blocks', b.id), {
+              status: 'published',
+              updatedAt: serverTimestamp(),
+              updatedBy: user.uid,
+            });
+            promotedCount += 1;
+            promotedNames.push(`Block: ${b.title.en || b.id}`);
+          }
+        }
+
+        await batch.commit();
+
+        const savedHash = JSON.stringify(sanitizeSiteSnapshot(bumped));
+        lastRemoteDraftHashRef.current = savedHash;
+        setWorkingDraft(bumped);
+
+        // 2. Save revision snapshot safely (stripping oversized inline images if total > 700KB)
+        try {
+          const revId = makeSafeId('rev');
+          let snapshot = sanitizeSiteSnapshot(bumped, false);
+          if (JSON.stringify(snapshot).length > 700_000) {
+            snapshot = sanitizeSiteSnapshot(bumped, true);
+          }
+          await setDoc(doc(db, 'cms_revisions', revId), {
+            label: (label || `Version ${nextVersion}`).slice(0, 160),
+            snapshot,
+            publishedBy: user.uid,
+            publishedByEmail: (user.email || '').slice(0, 200),
+            createdAt: serverTimestamp(),
+          });
+        } catch (revErr) {
+          console.warn('Revision snapshot skipped:', revErr);
+        }
+
+        // 3. Log detailed publish audit entry
+        const allDiffs = [...diffs];
+        if (promotedNames.length > 0) {
+          allDiffs.push({
+            field: 'promotedDraftItems',
+            before: `${promotedCount} draft item(s)`,
+            after: promotedNames.slice(0, 8).join(', '),
+          });
+        }
+
+        await logActivity(
+          'publish',
+          'publish',
+          `Live Version v${nextVersion}`,
+          `${label}${promotedCount > 0 ? ` · Published ${promotedCount} draft content item(s)` : ''}`,
+          allDiffs
+        );
+
+        return { publishedItems: promotedCount, version: nextVersion };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'site_state/published');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [
+      user,
+      canPublish,
+      rawPublishedSite,
+      rawDraftSite,
+      workingDraft,
+      defaultSite,
+      allArtists,
+      allReels,
+      allMoments,
+      allCommittee,
+      allBlocks,
+      logActivity,
+    ]
+  );
+
+  const restoreRevision = useCallback(
+    async (revision: SiteRevisionRecord, publishImmediately = false) => {
+      if (!user || !canPublish) throw new Error('Restoring revisions requires Admin or Super Admin role');
+      setSaving(true);
+      try {
+        const restored = mergeSiteStateWithDefaults(revision.snapshot);
+        const payload = serializeSiteStateForWrite(restored, user);
+        await setDoc(doc(db, 'site_state', 'draft'), payload);
+        if (publishImmediately) {
+          await setDoc(doc(db, 'site_state', 'published'), payload);
+        }
+        const savedHash = JSON.stringify(sanitizeSiteSnapshot(restored));
+        lastRemoteDraftHashRef.current = savedHash;
+        setWorkingDraft(restored);
+        await logActivity(
+          publishImmediately ? 'restore_and_publish' : 'restore_draft',
+          'revisions',
+          revision.label,
+          publishImmediately ? 'Restored revision directly to live site' : 'Loaded revision into draft',
+          [{ field: 'revision', before: `v${rawPublishedSite?.version || 1}`, after: `v${restored.version} (${revision.label})` }]
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'site_state/draft');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [user, canPublish, rawPublishedSite?.version, logActivity]
+  );
+
+  const deleteRevision = useCallback(
+    async (revision: SiteRevisionRecord) => {
+      if (!user || !canPublish) throw new Error('Deleting revisions requires Admin or Super Admin role');
+      try {
+        await deleteDoc(doc(db, 'cms_revisions', revision.id));
+        await logActivity(
+          'delete_revision',
+          'revisions',
+          revision.label || `v${revision.snapshot?.version || 1}`,
+          `Permanently deleted saved revision v${revision.snapshot?.version || 1}`,
+          [
+            {
+              field: 'revision',
+              before: `v${revision.snapshot?.version || 1} · ${revision.label} (by ${revision.publishedByEmail})`,
+              after: '(deleted)',
+            },
+          ]
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `cms_revisions/${revision.id}`);
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  const deleteAllRevisions = useCallback(
+    async (targets: SiteRevisionRecord[]) => {
+      if (!user || !canPublish) throw new Error('Deleting revisions requires Admin or Super Admin role');
+      if (targets.length === 0) return;
+      try {
+        const batch = writeBatch(db);
+        for (const rev of targets) {
+          batch.delete(doc(db, 'cms_revisions', rev.id));
+        }
+        await batch.commit();
+        await logActivity(
+          'bulk_delete_revisions',
+          'revisions',
+          `${targets.length} Saved Revisions`,
+          `Permanently cleared ${targets.length} saved revision snapshot${targets.length === 1 ? '' : 's'}`,
+          targets.slice(0, 20).map((rev) => ({
+            field: `v${rev.snapshot?.version || 1}`,
+            before: rev.label || rev.id,
+            after: '(deleted)',
+          }))
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, 'cms_revisions');
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  // Artists CRUD with field-level diff logging (strict draft-first until Publish Changes)
+  const saveArtist = useCallback(
+    async (item: CmsArtistRecord) => {
+      if (!user) throw new Error('Not authenticated');
+      const id = item.id || makeSafeId('artist');
+      const existing = allArtists.find((a) => a.id === id) || null;
+      const status = item.status === 'archived' && canPublish ? 'archived' : 'draft';
+      const nextPayload = {
+        name: { en: item.name.en || '', as: item.name.as || '' },
+        role: { en: item.role.en || '', as: item.role.as || '' },
+        highlight: { en: item.highlight.en || '', as: item.highlight.as || '' },
+        image: item.image || '',
+        motif: item.motif,
+        tone: item.tone,
+        status,
+        visible: Boolean(item.visible),
+        order: Math.max(0, Number(item.order) || 0),
+      };
+      const diffs = computeFieldDiffs(
+        existing as unknown as Record<string, unknown>,
+        nextPayload as unknown as Record<string, unknown>
+      );
+      try {
+        await setDoc(doc(db, 'cms_artists', id), {
+          ...nextPayload,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+        await logActivity(
+          existing ? 'update' : 'create',
+          'artists',
+          item.name.en || id,
+          existing
+            ? `Saved artist to draft (${diffs.length} change${diffs.length === 1 ? '' : 's'})`
+            : `Created artist in draft`,
+          diffs
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `cms_artists/${id}`);
+      }
+    },
+    [user, allArtists, canPublish, logActivity]
+  );
+
+  const deleteArtist = useCallback(
+    async (item: CmsArtistRecord) => {
+      if (!user || !canPublish) throw new Error('Delete requires Admin role');
+      try {
+        await deleteDoc(doc(db, 'cms_artists', item.id));
+        await logActivity('delete', 'artists', item.name.en || item.id, 'Permanently deleted artist', [
+          { field: 'name', before: item.name.en || item.id, after: '(deleted)' },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `cms_artists/${item.id}`);
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  const reorderArtists = useCallback(
+    async (ordered: CmsArtistRecord[]) => {
+      if (!user) throw new Error('Not authenticated');
+      try {
+        const batch = writeBatch(db);
+        ordered.forEach((item, idx) => {
+          batch.update(doc(db, 'cms_artists', item.id), {
+            order: idx,
+            status: item.status === 'archived' ? 'archived' : 'draft',
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        });
+        await batch.commit();
+        await logActivity('reorder', 'artists', 'Artists Roster', `Reordered ${ordered.length} artists in draft`, [
+          {
+            field: 'order',
+            before: allArtists.map((a) => a.name.en).slice(0, 6).join(' → '),
+            after: ordered.map((a) => a.name.en).slice(0, 6).join(' → '),
+          },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, 'cms_artists');
+      }
+    },
+    [user, allArtists, logActivity]
+  );
+
+  // Reels CRUD with field-level diff logging (strict draft-first until Publish Changes)
+  const saveReel = useCallback(
+    async (item: CmsReelRecord) => {
+      if (!user) throw new Error('Not authenticated');
+      const id = item.id || makeSafeId('reel');
+      const existing = allReels.find((r) => r.id === id) || null;
+      const status = item.status === 'archived' && canPublish ? 'archived' : 'draft';
+      const nextPayload = {
+        shortcode: (item.shortcode || '').slice(0, 64),
+        url: (item.url || '').slice(0, 500),
+        platform: item.platform || 'instagram',
+        caption: { en: item.caption.en || '', as: item.caption.as || '' },
+        fallbackImage: item.fallbackImage || '',
+        status,
+        visible: Boolean(item.visible),
+        order: Math.max(0, Number(item.order) || 0),
+      };
+      const diffs = computeFieldDiffs(
+        existing as unknown as Record<string, unknown>,
+        nextPayload as unknown as Record<string, unknown>
+      );
+      try {
+        await setDoc(doc(db, 'cms_reels', id), {
+          ...nextPayload,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+        await logActivity(
+          existing ? 'update' : 'create',
+          'reels',
+          item.caption.en || item.shortcode || id,
+          existing ? `Saved reel to draft (${diffs.length} change(s))` : `Added reel to draft (${item.shortcode || item.url})`,
+          diffs
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `cms_reels/${id}`);
+      }
+    },
+    [user, allReels, canPublish, logActivity]
+  );
+
+  const deleteReel = useCallback(
+    async (item: CmsReelRecord) => {
+      if (!user || !canPublish) throw new Error('Delete requires Admin role');
+      try {
+        await deleteDoc(doc(db, 'cms_reels', item.id));
+        await logActivity('delete', 'reels', item.caption.en || item.shortcode || item.id, 'Permanently deleted reel', [
+          { field: 'url', before: item.url, after: '(deleted)' },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `cms_reels/${item.id}`);
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  const reorderReels = useCallback(
+    async (ordered: CmsReelRecord[]) => {
+      if (!user) throw new Error('Not authenticated');
+      try {
+        const batch = writeBatch(db);
+        ordered.forEach((item, idx) => {
+          batch.update(doc(db, 'cms_reels', item.id), {
+            order: idx,
+            status: item.status === 'archived' ? 'archived' : 'draft',
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        });
+        await batch.commit();
+        await logActivity('reorder', 'reels', 'Social Reels', `Reordered ${ordered.length} reels in draft`, [
+          {
+            field: 'order',
+            before: allReels.map((r) => r.shortcode || r.id).join(' → '),
+            after: ordered.map((r) => r.shortcode || r.id).join(' → '),
+          },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, 'cms_reels');
+      }
+    },
+    [user, allReels, logActivity]
+  );
+
+  // Moments CRUD with field-level diff logging (strict draft-first until Publish Changes)
+  const saveMoment = useCallback(
+    async (item: CmsMomentRecord) => {
+      if (!user) throw new Error('Not authenticated');
+      const id = item.id || makeSafeId('moment');
+      const existing = allMoments.find((m) => m.id === id) || null;
+      const status = item.status === 'archived' && canPublish ? 'archived' : 'draft';
+      const safeYear = Math.max(1971, Math.min(2100, Number(item.year) || 2025));
+      const nextPayload = {
+        frameNo: (item.frameNo || '01').slice(0, 16),
+        caption: { en: item.caption.en || '', as: item.caption.as || '' },
+        location: { en: item.location.en || '', as: item.location.as || '' },
+        year: safeYear,
+        aspectRatio: (item.aspectRatio || '4 / 3').slice(0, 20),
+        layoutSpan: (item.layoutSpan || 'md:col-span-6').slice(0, 80),
+        image: item.image || '',
+        motif: item.motif || 'xorai',
+        tone: item.tone || 'muga',
+        status,
+        visible: Boolean(item.visible),
+        order: Math.max(0, Number(item.order) || 0),
+      };
+      const diffs = computeFieldDiffs(
+        existing as unknown as Record<string, unknown>,
+        nextPayload as unknown as Record<string, unknown>
+      );
+      try {
+        await setDoc(doc(db, 'cms_moments', id), {
+          ...nextPayload,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+        await logActivity(
+          existing ? 'update' : 'create',
+          'moments',
+          item.caption.en || `Frame #${item.frameNo}`,
+          existing ? `Saved moment to draft (${diffs.length} change(s))` : `Added Frame #${item.frameNo} to draft`,
+          diffs
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `cms_moments/${id}`);
+      }
+    },
+    [user, allMoments, canPublish, logActivity]
+  );
+
+  const deleteMoment = useCallback(
+    async (item: CmsMomentRecord) => {
+      if (!user || !canPublish) throw new Error('Delete requires Admin role');
+      try {
+        await deleteDoc(doc(db, 'cms_moments', item.id));
+        await logActivity('delete', 'moments', item.caption.en || item.id, 'Permanently deleted moment', [
+          { field: 'frameNo', before: `#${item.frameNo} — ${item.caption.en}`, after: '(deleted)' },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `cms_moments/${item.id}`);
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  const reorderMoments = useCallback(
+    async (ordered: CmsMomentRecord[]) => {
+      if (!user) throw new Error('Not authenticated');
+      try {
+        const batch = writeBatch(db);
+        ordered.forEach((item, idx) => {
+          batch.update(doc(db, 'cms_moments', item.id), {
+            order: idx,
+            status: item.status === 'archived' ? 'archived' : 'draft',
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        });
+        await batch.commit();
+        await logActivity('reorder', 'moments', 'Moments Archive', `Reordered ${ordered.length} moments in draft`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, 'cms_moments');
+      }
+    },
+    [user, logActivity]
+  );
+
+  // Committee CRUD with diff logging (strict draft-first until Publish Changes)
+  const saveCommitteeMember = useCallback(
+    async (item: CmsCommitteeRecord) => {
+      if (!user) throw new Error('Not authenticated');
+      const id = item.id || makeSafeId('member');
+      const existing = allCommittee.find((c) => c.id === id) || null;
+      const status = item.status === 'archived' && canPublish ? 'archived' : 'draft';
+      const nextPayload = {
+        name: { en: item.name.en || '', as: item.name.as || '' },
+        role: { en: item.role.en || '', as: item.role.as || '' },
+        wing: { en: item.wing.en || '', as: item.wing.as || '' },
+        status,
+        visible: Boolean(item.visible),
+        order: Math.max(0, Number(item.order) || 0),
+      };
+      const diffs = computeFieldDiffs(
+        existing as unknown as Record<string, unknown>,
+        nextPayload as unknown as Record<string, unknown>
+      );
+      try {
+        await setDoc(doc(db, 'cms_committee', id), {
+          ...nextPayload,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+        await logActivity(
+          existing ? 'update' : 'create',
+          'committee',
+          item.name.en || id,
+          existing ? `Saved committee member to draft (${diffs.length} change(s))` : `Added committee member to draft`,
+          diffs
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `cms_committee/${id}`);
+      }
+    },
+    [user, allCommittee, canPublish, logActivity]
+  );
+
+  const deleteCommitteeMember = useCallback(
+    async (item: CmsCommitteeRecord) => {
+      if (!user || !canPublish) throw new Error('Delete requires Admin role');
+      try {
+        await deleteDoc(doc(db, 'cms_committee', item.id));
+        await logActivity('delete', 'committee', item.name.en || item.id, 'Removed committee member', [
+          { field: 'member', before: `${item.name.en} (${item.role.en})`, after: '(deleted)' },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `cms_committee/${item.id}`);
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  const reorderCommittee = useCallback(
+    async (ordered: CmsCommitteeRecord[]) => {
+      if (!user) throw new Error('Not authenticated');
+      try {
+        const batch = writeBatch(db);
+        ordered.forEach((item, idx) => {
+          batch.update(doc(db, 'cms_committee', item.id), {
+            order: idx,
+            status: item.status === 'archived' ? 'archived' : 'draft',
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        });
+        await batch.commit();
+        await logActivity('reorder', 'committee', 'Organizing Committee', `Reordered ${ordered.length} members in draft`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, 'cms_committee');
+      }
+    },
+    [user, logActivity]
+  );
+
+  // Custom Blocks CRUD with diff logging (strict draft-first until Publish Changes)
+  const saveCustomBlock = useCallback(
+    async (item: CmsCustomBlockRecord) => {
+      if (!user) throw new Error('Not authenticated');
+      const id = item.id || makeSafeId('block');
+      const existing = allBlocks.find((b) => b.id === id) || null;
+      const status = item.status === 'archived' && canPublish ? 'archived' : 'draft';
+      const nextPayload = {
+        kicker: { en: item.kicker.en || '', as: item.kicker.as || '' },
+        title: { en: item.title.en || '', as: item.title.as || '' },
+        body: { en: item.body.en || '', as: item.body.as || '' },
+        ctaLabel: { en: item.ctaLabel.en || '', as: item.ctaLabel.as || '' },
+        ctaUrl: (item.ctaUrl || '').slice(0, 500),
+        image: item.image || '',
+        status,
+        visible: Boolean(item.visible),
+        order: Math.max(0, Number(item.order) || 0),
+      };
+      const diffs = computeFieldDiffs(
+        existing as unknown as Record<string, unknown>,
+        nextPayload as unknown as Record<string, unknown>
+      );
+      try {
+        await setDoc(doc(db, 'cms_blocks', id), {
+          ...nextPayload,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+        await logActivity(
+          existing ? 'update' : 'create',
+          'blocks',
+          item.title.en || id,
+          existing ? `Saved custom block to draft (${diffs.length} change(s))` : `Created custom block in draft`,
+          diffs
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `cms_blocks/${id}`);
+      }
+    },
+    [user, allBlocks, canPublish, logActivity]
+  );
+
+  const deleteCustomBlock = useCallback(
+    async (item: CmsCustomBlockRecord) => {
+      if (!user || !canPublish) throw new Error('Delete requires Admin role');
+      try {
+        await deleteDoc(doc(db, 'cms_blocks', item.id));
+        await logActivity('delete', 'blocks', item.title.en || item.id, 'Deleted custom content block', [
+          { field: 'title', before: item.title.en, after: '(deleted)' },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `cms_blocks/${item.id}`);
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  const reorderCustomBlocks = useCallback(
+    async (ordered: CmsCustomBlockRecord[]) => {
+      if (!user) throw new Error('Not authenticated');
+      try {
+        const batch = writeBatch(db);
+        ordered.forEach((item, idx) => {
+          batch.update(doc(db, 'cms_blocks', item.id), {
+            order: idx,
+            status: item.status === 'archived' ? 'archived' : 'draft',
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        });
+        await batch.commit();
+        await logActivity('reorder', 'blocks', 'Custom Content Blocks', `Reordered ${ordered.length} blocks in draft`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, 'cms_blocks');
+      }
+    },
+    [user, logActivity]
+  );
+
+  // Media Library CRUD
+  const addMediaAsset = useCallback(
+    async (asset: Omit<CmsMediaRecord, 'id' | 'createdAt' | 'uploadedBy'>): Promise<CmsMediaRecord> => {
+      if (!user) throw new Error('Not authenticated');
+      const id = makeSafeId('media');
+      try {
+        await setDoc(doc(db, 'cms_media', id), {
+          name: (asset.name || 'Untitled Asset').slice(0, 160),
+          mediaType: asset.mediaType,
+          category: asset.category,
+          url: asset.url,
+          alt: (asset.alt || '').slice(0, 240),
+          width: Math.max(0, Math.min(12000, Math.round(asset.width || 0))),
+          height: Math.max(0, Math.min(12000, Math.round(asset.height || 0))),
+          sizeBytes: Math.max(0, Math.min(650000, Math.round(asset.sizeBytes || 0))),
+          createdAt: serverTimestamp(),
+          uploadedBy: user.uid,
+        });
+        await logActivity('upload', 'media', asset.name, `Category: ${asset.category}, type: ${asset.mediaType}`, [
+          { field: 'asset', before: '(new)', after: `${asset.name} (${asset.category})` },
+        ]);
+        return { id, ...asset, uploadedBy: user.uid };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `cms_media/${id}`);
+      }
+    },
+    [user, logActivity]
+  );
+
+  const updateMediaAsset = useCallback(
+    async (
+      id: string,
+      patch: Partial<Pick<CmsMediaRecord, 'name' | 'category' | 'url' | 'alt' | 'width' | 'height' | 'sizeBytes'>>
+    ) => {
+      if (!user) throw new Error('Not authenticated');
+      const existing = mediaLibrary.find((m) => m.id === id) || null;
+      const diffs = computeFieldDiffs(
+        existing as unknown as Record<string, unknown>,
+        { ...(existing || {}), ...patch } as unknown as Record<string, unknown>
+      );
+      try {
+        await updateDoc(doc(db, 'cms_media', id), patch);
+        await logActivity('update', 'media', patch.name || existing?.name || id, 'Replaced or updated media asset', diffs);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `cms_media/${id}`);
+      }
+    },
+    [user, mediaLibrary, logActivity]
+  );
+
+  const deleteMediaAsset = useCallback(
+    async (asset: CmsMediaRecord) => {
+      if (!user || !canPublish) throw new Error('Delete requires Admin role');
+      try {
+        await deleteDoc(doc(db, 'cms_media', asset.id));
+        await logActivity('delete', 'media', asset.name, 'Deleted media asset from library', [
+          { field: 'asset', before: asset.name, after: '(deleted)' },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `cms_media/${asset.id}`);
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  // Admin Users & Invites CRUD
+  const inviteAdminUser = useCallback(
+    async (email: string, displayName: string, role: AdminRole, phone = ''): Promise<AdminInviteRecord> => {
+      if (!user || !canManageUsers) throw new Error('Only Super Admins can invite staff');
+      const cleanEmail = email.trim().toLowerCase();
+      if (!/^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/.test(cleanEmail)) {
+        throw new Error('Please enter a valid Google email address.');
+      }
+      const cleanName = (displayName.trim() || cleanEmail.split('@')[0]).slice(0, 120);
+      const cleanPhone = phone.replace(/[^\d+\s-]/g, '').trim().slice(0, 32);
+      try {
+        await setDoc(doc(db, 'admin_invites', cleanEmail), {
+          email: cleanEmail,
+          displayName: cleanName,
+          phone: cleanPhone,
+          role,
+          active: true,
+          invitedBy: user.uid,
+          createdAt: serverTimestamp(),
+        });
+        await logActivity('invite_staff', 'users', cleanEmail, `Authorized Google account with role: ${role}`, [
+          { field: 'email', before: '(none)', after: cleanEmail },
+          { field: 'role', before: '(none)', after: role },
+        ]);
+        return {
+          id: cleanEmail,
+          email: cleanEmail,
+          displayName: cleanName,
+          phone: cleanPhone,
+          role,
+          active: true,
+          invitedBy: user.uid,
+        };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `admin_invites/${cleanEmail}`);
+      }
+    },
+    [user, canManageUsers, logActivity]
+  );
+
+  const updateAdminUserRecord = useCallback(
+    async (
+      uid: string,
+      patch: { displayName: string; photoUrl: string; role: AdminRole; active: boolean }
+    ) => {
+      if (!user || !canManageUsers) throw new Error('Only Super Admins can manage staff roles');
+      const existing = adminUsers.find((a) => a.uid === uid) || null;
+      const diffs = computeFieldDiffs(
+        existing as unknown as Record<string, unknown>,
+        { ...(existing || {}), ...patch } as unknown as Record<string, unknown>
+      );
+      try {
+        await updateDoc(doc(db, 'admins', uid), {
+          displayName: patch.displayName.slice(0, 120),
+          photoUrl: (patch.photoUrl || '').slice(0, 500),
+          role: patch.role,
+          active: patch.active,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+        await logActivity(
+          'update_staff',
+          'users',
+          existing?.email || patch.displayName || uid,
+          `Role: ${patch.role}, active: ${patch.active}`,
+          diffs
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `admins/${uid}`);
+      }
+    },
+    [user, canManageUsers, adminUsers, logActivity]
+  );
+
+  const removeAdminUserRecord = useCallback(
+    async (admin: AdminUserRecord) => {
+      if (!user || !canManageUsers) throw new Error('Only Super Admins can remove staff');
+      if (admin.uid === user.uid) throw new Error('You cannot remove your own admin account.');
+      try {
+        await deleteDoc(doc(db, 'admins', admin.uid));
+        await logActivity('remove_staff', 'users', admin.email, 'Revoked staff access', [
+          { field: 'account', before: `${admin.email} (${admin.role})`, after: '(revoked)' },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `admins/${admin.uid}`);
+      }
+    },
+    [user, canManageUsers, logActivity]
+  );
+
+  const removeAdminInviteRecord = useCallback(
+    async (invite: AdminInviteRecord) => {
+      if (!user || !canManageUsers) throw new Error('Only Super Admins can revoke invites');
+      try {
+        await deleteDoc(doc(db, 'admin_invites', invite.id));
+        await logActivity('revoke_invite', 'users', invite.email, 'Deleted pending admin invitation', [
+          { field: 'invite', before: `${invite.email} (${invite.role})`, after: '(revoked)' },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `admin_invites/${invite.id}`);
+      }
+    },
+    [user, canManageUsers, logActivity]
+  );
+
+  const isDbSeeded = rawPublishedSite !== null;
+  const publishedSite = rawPublishedSite || defaultSite;
+  const publishedArtists = isDbSeeded ? (rawPublishedArtists ?? []) : defaultArtists;
+  const publishedReels = isDbSeeded ? (rawPublishedReels ?? []) : defaultReels;
+  const publishedMoments = isDbSeeded ? (rawPublishedMoments ?? []) : defaultMoments;
+  const publishedCommittee = isDbSeeded ? (rawPublishedCommittee ?? []) : defaultCommittee;
+  const publishedBlocks = rawPublishedBlocks;
+
+  const draftSite = rawDraftSite || publishedSite;
+
+  const hasUnsavedLocalEdits = useMemo(() => {
+    const workingDiffs = computeFieldDiffs(
+      sanitizeSiteSnapshot(draftSite) as unknown as Record<string, unknown>,
+      sanitizeSiteSnapshot(workingDraft) as unknown as Record<string, unknown>
+    );
+    return workingDiffs.length > 0;
+  }, [workingDraft, draftSite]);
+
+  const pendingDraftItemsCount = useMemo(() => {
+    return (
+      allArtists.filter((i) => i.status === 'draft').length +
+      allReels.filter((i) => i.status === 'draft').length +
+      allMoments.filter((i) => i.status === 'draft').length +
+      allCommittee.filter((i) => i.status === 'draft').length +
+      allBlocks.filter((i) => i.status === 'draft').length
+    );
+  }, [allArtists, allReels, allMoments, allCommittee, allBlocks]);
+
+  const draftVsLiveDiffs = useMemo(() => {
+    return computeFieldDiffs(
+      sanitizeSiteSnapshot(publishedSite) as unknown as Record<string, unknown>,
+      sanitizeSiteSnapshot(workingDraft) as unknown as Record<string, unknown>
+    );
+  }, [workingDraft, publishedSite]);
+
+  const hasUnpublishedChanges = useMemo(() => {
+    return pendingDraftItemsCount > 0 || draftVsLiveDiffs.length > 0;
+  }, [pendingDraftItemsCount, draftVsLiveDiffs.length]);
+
+  const value = useMemo<CmsContextValue>(
+    () => ({
+      user,
+      authLoading,
+      staffProfile,
+      staffRole,
+      isAuthorizedStaff,
+      isSuperAdmin,
+      canPublish,
+      canManageUsers,
+      signInWithGoogle,
+      signOutUser,
+      publishedSite,
+      publishedArtists,
+      publishedReels,
+      publishedMoments,
+      publishedCommittee,
+      publishedBlocks,
+      isDbSeeded,
+      publicLoaded,
+      draftSite,
+      workingDraft,
+      setWorkingDraft,
+      hasUnsavedLocalEdits,
+      hasUnpublishedChanges,
+      pendingDraftItemsCount,
+      draftVsLiveDiffs,
+      allArtists,
+      allReels,
+      allMoments,
+      allCommittee,
+      allBlocks,
+      mediaLibrary,
+      adminUsers,
+      adminInvites,
+      activityLogs,
+      revisions,
+      seeding,
+      saving,
+      seedDatabaseIfEmpty,
+      saveDraftSite,
+      discardDraftChanges,
+      publishDraftSite,
+      restoreRevision,
+      deleteRevision,
+      deleteAllRevisions,
+      computeSnapshotDiffs,
+      saveArtist,
+      deleteArtist,
+      reorderArtists,
+      saveReel,
+      deleteReel,
+      reorderReels,
+      saveMoment,
+      deleteMoment,
+      reorderMoments,
+      saveCommitteeMember,
+      deleteCommitteeMember,
+      reorderCommittee,
+      saveCustomBlock,
+      deleteCustomBlock,
+      reorderCustomBlocks,
+      addMediaAsset,
+      updateMediaAsset,
+      deleteMediaAsset,
+      inviteAdminUser,
+      updateAdminUserRecord,
+      removeAdminUserRecord,
+      removeAdminInviteRecord,
+    }),
+    [
+      user,
+      authLoading,
+      staffProfile,
+      staffRole,
+      isAuthorizedStaff,
+      isSuperAdmin,
+      canPublish,
+      canManageUsers,
+      signInWithGoogle,
+      signOutUser,
+      publishedSite,
+      publishedArtists,
+      publishedReels,
+      publishedMoments,
+      publishedCommittee,
+      publishedBlocks,
+      isDbSeeded,
+      publicLoaded,
+      draftSite,
+      workingDraft,
+      hasUnsavedLocalEdits,
+      hasUnpublishedChanges,
+      pendingDraftItemsCount,
+      draftVsLiveDiffs,
+      allArtists,
+      allReels,
+      allMoments,
+      allCommittee,
+      allBlocks,
+      mediaLibrary,
+      adminUsers,
+      adminInvites,
+      activityLogs,
+      revisions,
+      seeding,
+      saving,
+      seedDatabaseIfEmpty,
+      saveDraftSite,
+      discardDraftChanges,
+      publishDraftSite,
+      restoreRevision,
+      deleteRevision,
+      deleteAllRevisions,
+      computeSnapshotDiffs,
+      saveArtist,
+      deleteArtist,
+      reorderArtists,
+      saveReel,
+      deleteReel,
+      reorderReels,
+      saveMoment,
+      deleteMoment,
+      reorderMoments,
+      saveCommitteeMember,
+      deleteCommitteeMember,
+      reorderCommittee,
+      saveCustomBlock,
+      deleteCustomBlock,
+      reorderCustomBlocks,
+      addMediaAsset,
+      updateMediaAsset,
+      deleteMediaAsset,
+      inviteAdminUser,
+      updateAdminUserRecord,
+      removeAdminUserRecord,
+      removeAdminInviteRecord,
+    ]
+  );
+
+  return <CmsContext.Provider value={value}>{children}</CmsContext.Provider>;
+}
+
+export function useCms(): CmsContextValue {
+  const ctx = useContext(CmsContext);
+  if (!ctx) throw new Error('useCms must be used within CmsProvider');
+  return ctx;
+}

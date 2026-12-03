@@ -1,34 +1,66 @@
 import { useEffect, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
-import {
-  ARTISTS,
-  IMAGES,
-  Language,
-  NEXT_BOHAG_ISO,
-  UI_COPY,
-  toAssameseDigits,
-} from '../data/festivalData';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { Language, UI_COPY, toAssameseDigits } from '../data/festivalData';
+import { CmsArtistRecord, SiteStateData } from '../types/cms';
 import { KopouPetalsCanvas } from './AssameseAnimations';
 
 interface CountdownParts {
   days: number;
   hours: number;
   minutes: number;
+  seconds: number;
   arrived: boolean;
 }
 
-function getCountdown(): CountdownParts {
-  const diff = new Date(NEXT_BOHAG_ISO).getTime() - Date.now();
-  if (diff <= 0) {
-    return { days: 0, hours: 0, minutes: 0, arrived: true };
+function getCountdown(targetIso: string): CountdownParts {
+  const diff = new Date(targetIso).getTime() - Date.now();
+  if (!Number.isFinite(diff) || diff <= 0) {
+    return { days: 0, hours: 0, minutes: 0, seconds: 0, arrived: true };
   }
   const days = Math.floor(diff / 86_400_000);
   const hours = Math.floor((diff % 86_400_000) / 3_600_000);
   const minutes = Math.floor((diff % 3_600_000) / 60_000);
-  return { days, hours, minutes, arrived: false };
+  const seconds = Math.floor((diff % 60_000) / 1_000);
+  return { days, hours, minutes, seconds, arrived: false };
 }
 
-export function HeroStage({ lang }: { lang: Language }) {
+function AnimatedCountdownUnit({
+  value,
+  unit,
+  reducedMotion,
+}: {
+  value: string;
+  unit: string;
+  reducedMotion: boolean;
+}) {
+  return (
+    <span className="inline-flex items-baseline">
+      <span className="relative inline-flex overflow-hidden align-baseline">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.span
+            key={value}
+            initial={reducedMotion ? false : { y: 11, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={reducedMotion ? { opacity: 0 } : { y: -11, opacity: 0 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className="inline-block tabular-nums"
+          >
+            {value}
+          </motion.span>
+        </AnimatePresence>
+      </span>
+      <span>{unit}</span>
+    </span>
+  );
+}
+
+interface HeroStageProps {
+  lang: Language;
+  site: SiteStateData;
+  artists: CmsArtistRecord[];
+}
+
+export function HeroStage({ lang, site, artists }: HeroStageProps) {
   const heroRef = useRef<HTMLElement>(null);
   const spotStateRef = useRef({
     x: 0,
@@ -36,17 +68,35 @@ export function HeroStage({ lang }: { lang: Language }) {
     idleSince: 0,
     initialized: false,
   });
-  const prefersReduced = useReducedMotion();
-  const [countdown, setCountdown] = useState<CountdownParts>(getCountdown);
+  const prefersReduced = Boolean(useReducedMotion());
+  const [countdown, setCountdown] = useState<CountdownParts>(() =>
+    getCountdown(site.hero.countdownIso)
+  );
   const [imgFailed, setImgFailed] = useState(false);
 
-  // Live countdown ticker every 30s
+  const { features } = site.appearance;
+
+  // Dual Hero Darkness Controls (0–90% overall darkness, 0–95% bottom gradient fade)
+  const overallDarkness = Math.max(0, Math.min(90, Number(site.hero.overlayOpacity ?? 50)));
+  const bottomFade = Math.max(0, Math.min(95, Number(site.hero.bottomFadeOpacity ?? 85)));
+
+  const photoOpacity = Number(((100 - overallDarkness) / 100).toFixed(3));
+  const topFadeAlpha = Number(((overallDarkness / 100) * 0.65).toFixed(3));
+  const midFadeAlpha = Number(((overallDarkness / 100) * 0.32).toFixed(3));
+  const lowerFadeAlpha = Number(((bottomFade / 100) * 0.96).toFixed(3));
+  const bottomEdgeAlpha = Number(Math.min(1, (bottomFade / 100) * 1.05).toFixed(3));
+
   useEffect(() => {
+    setImgFailed(false);
+  }, [site.hero.backgroundImage]);
+
+  useEffect(() => {
+    setCountdown(getCountdown(site.hero.countdownIso));
     const id = window.setInterval(() => {
-      setCountdown(getCountdown());
-    }, 30_000);
+      setCountdown(getCountdown(site.hero.countdownIso));
+    }, 1_000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [site.hero.countdownIso]);
 
   // 1-to-1 cursor-synced golden stage spotlight + smooth idle drift
   useEffect(() => {
@@ -66,7 +116,6 @@ export function HeroStage({ lang }: { lang: Language }) {
 
     const handlePointerMove = (e: PointerEvent) => {
       const rect = el.getBoundingClientRect();
-      // Sync whenever cursor is vertically within the hero stage
       if (e.clientY >= rect.top - 40 && e.clientY <= rect.bottom + 40) {
         applySpot(e.clientX - rect.left, e.clientY - rect.top);
         spotStateRef.current.idleSince = performance.now();
@@ -97,7 +146,10 @@ export function HeroStage({ lang }: { lang: Language }) {
     };
   }, [prefersReduced]);
 
-  const fmt = (n: number) => (lang === 'as' ? toAssameseDigits(n) : String(n));
+  const fmt = (n: number, pad = false) => {
+    const raw = pad ? String(n).padStart(2, '0') : String(n);
+    return lang === 'as' ? toAssameseDigits(raw) : raw;
+  };
 
   return (
     <header
@@ -105,7 +157,7 @@ export function HeroStage({ lang }: { lang: Language }) {
       ref={heroRef}
       className="relative min-h-[100svh] w-full bg-[#110807] text-[#efe5ce] overflow-hidden flex flex-col justify-end"
     >
-      {/* Inline SVG exterior-only silhouette filter: eliminates internal intersecting glyph strokes */}
+      {/* Inline SVG exterior-only silhouette filter */}
       <svg
         aria-hidden="true"
         className="absolute w-0 h-0 pointer-events-none"
@@ -138,33 +190,33 @@ export function HeroStage({ lang }: { lang: Language }) {
         </defs>
       </svg>
 
-      {/* Generated Night Stage Photography */}
-      {!imgFailed && (
+      {/* Night Stage Photography with CMS-controlled overall darkness */}
+      {!imgFailed && site.hero.backgroundImage && (
         <img
-          src={IMAGES.heroStage}
-          alt="Matia Anchalik Rongali Bihu evening stage illuminated with warm golden spotlights, woven gamosa arches, and Bihu performers"
+          src={site.hero.backgroundImage}
+          alt="Matia Anchalik Rongali Bihu evening stage illuminated with warm golden spotlights"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-50 scale-[1.01]"
+          style={{ opacity: photoOpacity }}
+          className="absolute inset-0 w-full h-full object-cover object-center scale-[1.01] transition-opacity duration-300"
         />
       )}
 
-      {/* Measured contrast & interactive stage spotlight scrim (same inset-0 box as mask) */}
+      {/* Interactive stage spotlight scrim + CMS-controlled bottom gradient fade */}
       <div
-        className="absolute inset-0 pointer-events-none"
+        className="absolute inset-0 pointer-events-none transition-all duration-300"
         style={{
-          background:
-            'radial-gradient(circle clamp(200px, 34vw, 520px) at var(--mx, 50%) var(--my, 44%), rgba(211, 163, 71, 0.30) 0%, rgba(185, 138, 46, 0.12) 38%, transparent 72%), linear-gradient(180deg, rgba(17, 8, 7, 0.52) 0%, rgba(17, 8, 7, 0.24) 45%, rgba(17, 8, 7, 0.92) 92%, #110807 100%)',
+          background: `radial-gradient(circle clamp(200px, 34vw, 520px) at var(--mx, 50%) var(--my, 44%), rgba(211, 163, 71, 0.30) 0%, rgba(185, 138, 46, 0.12) 38%, transparent 72%), linear-gradient(180deg, rgba(17, 8, 7, ${topFadeAlpha}) 0%, rgba(17, 8, 7, ${midFadeAlpha}) 45%, rgba(17, 8, 7, ${lowerFadeAlpha}) 90%, rgba(17, 8, 7, ${bottomEdgeAlpha}) 100%)`,
         }}
       />
 
-      {/* Drifting Kopou Phul (Foxtail Orchid) petals */}
-      <KopouPetalsCanvas density="hero" />
+      {/* Drifting Kopou Phul petals */}
+      {features.showKopouPetals && <KopouPetalsCanvas density="hero" />}
 
-      {/* Sculptural Assamese 'মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনী' — Clean Exterior Outline */}
+      {/* Sculptural Assamese Display — Clean Exterior Outline */}
       <div className="absolute inset-0 grid place-items-center pb-[8vh] px-[5vw] pointer-events-none select-none z-[3]">
         <h1
-          aria-label="Matia Anchalik Rongali Bihu Sanmilani — মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনী"
+          aria-label={`${site.brand.en} — ${site.hero.line1} ${site.hero.line2}`}
           className="bihu-glyph-outline text-center leading-[1.28] py-6"
           style={{
             fontFamily: '"Noto Serif Bengali", serif',
@@ -172,12 +224,12 @@ export function HeroStage({ lang }: { lang: Language }) {
             fontSize: 'clamp(36px, 7.4vw, 118px)',
           }}
         >
-          <span className="block">মাটিয়া আঞ্চলিক</span>
-          <span className="block">ৰঙালী বিহু সন্মিলনী</span>
+          <span className="block">{site.hero.line1}</span>
+          <span className="block">{site.hero.line2}</span>
         </h1>
       </div>
 
-      {/* Illuminated Golden Layer — Mask applied on full inset-0 box for exact 1:1 cursor sync */}
+      {/* Illuminated Golden Layer — Exact 1:1 cursor sync */}
       <div
         aria-hidden="true"
         className="bihu-spotlight-mask absolute inset-0 grid place-items-center pb-[8vh] px-[5vw] pointer-events-none select-none z-[3]"
@@ -191,8 +243,8 @@ export function HeroStage({ lang }: { lang: Language }) {
             filter: 'drop-shadow(0 0 24px rgba(211, 163, 71, 0.45))',
           }}
         >
-          <span className="block">মাটিয়া আঞ্চলিক</span>
-          <span className="block">ৰঙালী বিহু সন্মিলনী</span>
+          <span className="block">{site.hero.line1}</span>
+          <span className="block">{site.hero.line2}</span>
         </div>
       </div>
 
@@ -204,46 +256,75 @@ export function HeroStage({ lang }: { lang: Language }) {
           transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
           className="text-right text-[#efe5ce]/85 space-y-1.5"
         >
-          <p className="font-kicker text-[#efe5ce]">{UI_COPY.hero.location[lang]}</p>
-          <p className="font-kicker tabular-nums text-[#efe5ce]/80">
-            {countdown.arrived ? (
-              <span className="text-[#d3a347]">{UI_COPY.hero.celebrating[lang]}</span>
-            ) : (
-              <span>
-                {UI_COPY.hero.countdownLabel[lang]} ·{' '}
-                <strong className="text-[#d3a347] font-semibold">
-                  {fmt(countdown.days)}
-                  {UI_COPY.hero.daysUnit[lang]} {fmt(countdown.hours)}
-                  {UI_COPY.hero.hoursUnit[lang]} {fmt(countdown.minutes)}
-                  {UI_COPY.hero.minsUnit[lang]}
-                </strong>{' '}
-                {UI_COPY.hero.toGo[lang]}
-              </span>
-            )}
+          <p className="font-kicker text-[#efe5ce]">
+            {site.hero.location[lang] || site.hero.location.en}
           </p>
+          {features.showCountdown && (
+            <p className="font-kicker tabular-nums text-[#efe5ce]/80">
+              {countdown.arrived ? (
+                <span className="text-[#d3a347]">{UI_COPY.hero.celebrating[lang]}</span>
+              ) : (
+                <span className="inline-flex flex-wrap items-baseline justify-end gap-x-1.5">
+                  <span>{site.hero.countdownLabel[lang] || UI_COPY.hero.countdownLabel[lang]}</span>
+                  <span aria-hidden="true">·</span>
+                  <strong className="inline-flex items-baseline gap-x-1.5 text-[#d3a347] font-semibold">
+                    <AnimatedCountdownUnit
+                      value={fmt(countdown.days, false)}
+                      unit={UI_COPY.hero.daysUnit[lang]}
+                      reducedMotion={prefersReduced}
+                    />
+                    <AnimatedCountdownUnit
+                      value={fmt(countdown.hours, true)}
+                      unit={UI_COPY.hero.hoursUnit[lang]}
+                      reducedMotion={prefersReduced}
+                    />
+                    <AnimatedCountdownUnit
+                      value={fmt(countdown.minutes, true)}
+                      unit={UI_COPY.hero.minsUnit[lang]}
+                      reducedMotion={prefersReduced}
+                    />
+                    <AnimatedCountdownUnit
+                      value={fmt(countdown.seconds, true)}
+                      unit={UI_COPY.hero.secsUnit[lang]}
+                      reducedMotion={prefersReduced}
+                    />
+                  </strong>
+                  <span>{UI_COPY.hero.toGo[lang]}</span>
+                </span>
+              )}
+            </p>
+          )}
         </motion.div>
       </div>
 
-      {/* Seamless Bilingual Artist Roster Marquee */}
-      <div
-        className="marquee-container relative z-10 w-full border-t border-[#efe5ce]/20 bg-[#110807]/85 backdrop-blur-xs py-3.5 overflow-hidden"
-        aria-label="Hosted artists marquee"
-      >
-        <div className="marquee-track font-kicker text-[#efe5ce]/80 tabular-nums">
-          {[0, 1].map((dup) => (
-            <div key={dup} className="inline-flex items-center" aria-hidden={dup === 1}>
-              {ARTISTS.map((artist) => (
-                <span key={`${dup}-${artist.id}`} className="inline-flex items-center mx-7 whitespace-nowrap">
-                  <span className="text-[#d3a347] mr-7" aria-hidden="true">
-                    ✦
+      {/* Seamless Bilingual Artist Roster Marquee with Equal Symmetrical Spacing */}
+      {features.showHeroMarquee && artists.length > 0 && (
+        <div
+          className="marquee-container relative z-10 w-full border-t border-[#efe5ce]/20 bg-[#110807]/85 backdrop-blur-xs py-3.5 overflow-hidden"
+          aria-label="Hosted artists marquee"
+        >
+          <div className="marquee-track font-kicker text-[#efe5ce]/85 tabular-nums">
+            {[0, 1].map((dup) => (
+              <div key={dup} className="inline-flex items-center shrink-0" aria-hidden={dup === 1}>
+                {artists.map((artist) => (
+                  <span
+                    key={`${dup}-${artist.id}`}
+                    className="inline-flex items-center whitespace-nowrap shrink-0"
+                  >
+                    <span
+                      className="inline-flex items-center justify-center text-[#d3a347] px-8 select-none"
+                      aria-hidden="true"
+                    >
+                      ✦
+                    </span>
+                    <span>{artist.name[lang] || artist.name.en}</span>
                   </span>
-                  <span>{artist.name[lang]}</span>
-                </span>
-              ))}
-            </div>
-          ))}
+                ))}
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </header>
   );
 }

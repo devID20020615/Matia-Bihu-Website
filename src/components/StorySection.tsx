@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useInView, useReducedMotion } from 'motion/react';
-import {
-  IMAGES,
-  Language,
-  STATS,
-  UI_COPY,
-  formatNumberForLang,
-} from '../data/festivalData';
+import { Language, UI_COPY, formatNumberForLang } from '../data/festivalData';
+import { SiteStateData } from '../types/cms';
 import { CulturalArchivalPlate, JaapiMedallion } from './AssameseAnimations';
 
 function AnimatedCounter({
@@ -70,9 +65,21 @@ function AnimatedCounter({
   );
 }
 
-export function StorySection({ lang }: { lang: Language }) {
+export function StorySection({
+  lang,
+  site,
+  chapterNum,
+}: {
+  lang: Language;
+  site: SiteStateData;
+  chapterNum?: string;
+}) {
   const prefersReduced = useReducedMotion();
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [site.story.featuredImage]);
 
   return (
     <section
@@ -83,27 +90,31 @@ export function StorySection({ lang }: { lang: Language }) {
       <div className="lg:sticky lg:top-24 self-start flex lg:flex-col items-center lg:items-start justify-between gap-4 text-[var(--mute)]">
         <div>
           <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
-            {UI_COPY.story.chapterNum[lang]}
+            {chapterNum || UI_COPY.story.chapterNum[lang]}
           </span>
-          <span className="font-kicker">{UI_COPY.story.chapterLabel[lang]}</span>
+          <span className="font-kicker">
+            {site.story.chapterLabel[lang] || UI_COPY.story.chapterLabel[lang]}
+          </span>
         </div>
-        <JaapiMedallion size={54} scrollLinked className="opacity-80 lg:mt-4" />
+        {site.appearance.features.showJaapiMedallions && (
+          <JaapiMedallion size={54} scrollLinked className="opacity-80 lg:mt-4" />
+        )}
       </div>
 
       {/* Main Story Column */}
       <div>
-        <motion.p
+        <motion.h2
           initial={prefersReduced ? false : { opacity: 0, y: 26 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.25 }}
           transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
           className="font-editorial font-medium text-[clamp(26px,3.1vw,46px)] leading-[1.22] max-w-[26em] headline-balance"
         >
-          {UI_COPY.story.leadStart[lang]}
+          {(site.story.leadStart[lang] || site.story.leadStart.en).trimEnd()}{' '}
           <em className="italic text-[var(--crimson)]">
-            {UI_COPY.story.leadItalic[lang]}
+            {(site.story.leadItalic[lang] || site.story.leadItalic.en).trimStart()}
           </em>
-        </motion.p>
+        </motion.h2>
 
         <motion.p
           initial={prefersReduced ? false : { opacity: 0, y: 18 }}
@@ -112,7 +123,7 @@ export function StorySection({ lang }: { lang: Language }) {
           transition={{ duration: 0.8, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
           className="mt-6 text-[var(--mute)] max-w-2xl leading-[1.75]"
         >
-          {UI_COPY.story.secondaryNote[lang]}
+          {site.story.secondaryNote[lang] || site.story.secondaryNote.en}
         </motion.p>
 
         {/* Quantitative Heritage Strip */}
@@ -123,9 +134,9 @@ export function StorySection({ lang }: { lang: Language }) {
           transition={{ duration: 0.85, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
           className="grid grid-cols-1 sm:grid-cols-3 mt-14 border-t border-b border-[var(--line)]"
         >
-          {STATS.map((stat, idx) => (
+          {site.story.stats.map((stat, idx) => (
             <div
-              key={stat.label.en}
+              key={stat.id}
               className={`py-7 sm:py-8 ${
                 idx > 0
                   ? 'border-t sm:border-t-0 sm:border-l border-[var(--line)] sm:pl-7'
@@ -140,10 +151,10 @@ export function StorySection({ lang }: { lang: Language }) {
                 />
               </b>
               <span className="block font-kicker text-[var(--crimson)] mt-3">
-                {stat.label[lang]}
+                {stat.label[lang] || stat.label.en}
               </span>
               <span className="block text-sm text-[var(--mute)] mt-1">
-                {stat.detail[lang]}
+                {stat.detail[lang] || stat.detail.en}
               </span>
             </div>
           ))}
@@ -158,10 +169,10 @@ export function StorySection({ lang }: { lang: Language }) {
           className="mt-14"
         >
           <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--surface)] border border-[var(--line)]">
-            {!imgFailed ? (
+            {!imgFailed && site.story.featuredImage ? (
               <img
-                src={IMAGES.mainStageCrowd}
-                alt="Bihu dancers in Muga silk mekhela sador and dholiyas performing on the Matia open-air stage before an evening crowd"
+                src={site.story.featuredImage}
+                alt="Bihu dancers and dholiyas performing on the Matia open-air stage"
                 referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
                 className="w-full h-full object-cover object-center transition-transform duration-700 hover:scale-[1.02]"
@@ -170,13 +181,13 @@ export function StorySection({ lang }: { lang: Language }) {
               <CulturalArchivalPlate
                 motif="dhol"
                 tone="crimson"
-                title={UI_COPY.story.chapterLabel[lang]}
-                subtitle={UI_COPY.hero.location[lang]}
+                title={site.story.chapterLabel[lang]}
+                subtitle={site.hero.location[lang]}
               />
             )}
           </div>
           <figcaption className="mt-3 font-kicker text-[var(--mute)]">
-            {UI_COPY.story.figCaption[lang]}
+            {site.story.figCaption[lang] || site.story.figCaption.en}
           </figcaption>
         </motion.figure>
       </div>

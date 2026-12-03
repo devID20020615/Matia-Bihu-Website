@@ -1,8 +1,21 @@
 import { motion, useReducedMotion } from 'motion/react';
-import { COMMITTEE, Language, UI_COPY } from '../data/festivalData';
+import { Language, UI_COPY } from '../data/festivalData';
+import { CmsCommitteeRecord, SiteStateData } from '../types/cms';
 import { JaapiMedallion } from './AssameseAnimations';
 
-export function CommitteeSection({ lang }: { lang: Language }) {
+interface CommitteeSectionProps {
+  lang: Language;
+  site: SiteStateData;
+  committee: CmsCommitteeRecord[];
+  chapterNum?: string;
+}
+
+export function CommitteeSection({
+  lang,
+  site,
+  committee,
+  chapterNum,
+}: CommitteeSectionProps) {
   const prefersReduced = useReducedMotion();
 
   return (
@@ -14,13 +27,15 @@ export function CommitteeSection({ lang }: { lang: Language }) {
       <div className="lg:sticky lg:top-24 self-start flex lg:flex-col items-center lg:items-start justify-between gap-4 text-[var(--mute)]">
         <div>
           <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
-            {UI_COPY.committee.chapterNum[lang]}
+            {chapterNum || UI_COPY.committee.chapterNum[lang]}
           </span>
           <span className="font-kicker block">
-            {UI_COPY.committee.chapterLabel[lang]}
+            {site.committeeSection.chapterLabel[lang] || UI_COPY.committee.chapterLabel[lang]}
           </span>
         </div>
-        <JaapiMedallion size={52} scrollLinked className="opacity-75 lg:mt-4" />
+        {site.appearance.features.showJaapiMedallions && (
+          <JaapiMedallion size={52} scrollLinked className="opacity-75 lg:mt-4" />
+        )}
       </div>
 
       {/* Committee Roster */}
@@ -32,18 +47,18 @@ export function CommitteeSection({ lang }: { lang: Language }) {
           transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
           className="font-editorial font-medium text-[clamp(38px,5.8vw,90px)] leading-[0.98] tracking-[-0.01em] mb-4 headline-balance"
         >
-          {UI_COPY.committee.headingPrefix[lang]}
+          {(site.committeeSection.headingPrefix[lang] || UI_COPY.committee.headingPrefix[lang]).trimEnd()}{' '}
           <em className="italic text-[var(--crimson)]">
-            {UI_COPY.committee.headingItalic[lang]}
+            {(site.committeeSection.headingItalic[lang] || UI_COPY.committee.headingItalic[lang]).trimStart()}
           </em>
         </motion.h2>
 
         <p className="text-[var(--mute)] max-w-xl mb-12">
-          {UI_COPY.committee.subtitle[lang]}
+          {site.committeeSection.subtitle[lang] || UI_COPY.committee.subtitle[lang]}
         </p>
 
         <div className="border-t border-[var(--line-strong)]">
-          {COMMITTEE.map((member, idx) => (
+          {committee.map((member, idx) => (
             <motion.div
               key={member.id}
               initial={prefersReduced ? false : { opacity: 0, y: 14 }}
@@ -57,14 +72,16 @@ export function CommitteeSection({ lang }: { lang: Language }) {
               className="py-5 md:py-6 border-b border-[var(--line)] grid grid-cols-1 sm:grid-cols-2 items-baseline gap-2 sm:gap-6"
             >
               <h3 className="font-editorial font-medium text-[clamp(24px,2.9vw,40px)] leading-tight text-[var(--ink)]">
-                {member.name[lang]}
+                {member.name[lang] || member.name.en}
               </h3>
 
               <div className="sm:text-right space-y-1">
                 <p className="font-kicker text-[var(--crimson)]">
-                  {member.role[lang]}
+                  {member.role[lang] || member.role.en}
                 </p>
-                <p className="text-xs text-[var(--mute)]">{member.wing[lang]}</p>
+                <p className="text-xs text-[var(--mute)]">
+                  {member.wing[lang] || member.wing.en}
+                </p>
               </div>
             </motion.div>
           ))}

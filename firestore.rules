@@ -56,9 +56,9 @@ service cloud.firestore {
       return role is string && role in ['super_admin', 'admin', 'editor'];
     }
 
-    // Bootstrapped primary owner (strictly requires verified email)
+    // Bootstrapped primary owner (strictly requires verified email, case-insensitive)
     function isBootstrappedOwner() {
-      return isVerified() && request.auth.token.email == 'nickdevdsx@gmail.com';
+      return isVerified() && request.auth.token.email.lower() == 'nickdevdsx@gmail.com';
     }
 
     function hasAdminDoc() {
@@ -275,10 +275,11 @@ service cloud.firestore {
 
     function isValidAdminInvite(data) {
       return data is map
-        && data.keys().hasAll(['email', 'displayName', 'role', 'active', 'invitedBy', 'createdAt'])
-        && data.keys().hasOnly(['email', 'displayName', 'role', 'active', 'invitedBy', 'createdAt'])
+        && data.keys().hasAll(['email', 'displayName', 'phone', 'role', 'active', 'invitedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'phone', 'role', 'active', 'invitedBy', 'createdAt'])
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() <= 120
+        && data.phone is string && data.phone.size() <= 32
         && isValidRole(data.role)
         && data.active is bool
         && data.invitedBy == request.auth.uid
@@ -288,19 +289,21 @@ service cloud.firestore {
     function isValidActivityLog(data) {
       return data is map
         && data.keys().hasAll([
-          'action', 'module', 'targetTitle', 'details',
-          'actorUid', 'actorEmail', 'actorRole', 'timestamp'
+          'action', 'module', 'targetTitle', 'details', 'changes',
+          'actorUid', 'actorEmail', 'actorName', 'actorRole', 'timestamp'
         ])
         && data.keys().hasOnly([
-          'action', 'module', 'targetTitle', 'details',
-          'actorUid', 'actorEmail', 'actorRole', 'timestamp'
+          'action', 'module', 'targetTitle', 'details', 'changes',
+          'actorUid', 'actorEmail', 'actorName', 'actorRole', 'timestamp'
         ])
         && data.action is string && data.action.size() >= 1 && data.action.size() <= 64
         && data.module is string && data.module.size() >= 1 && data.module.size() <= 64
         && data.targetTitle is string && data.targetTitle.size() >= 1 && data.targetTitle.size() <= 200
-        && data.details is string && data.details.size() <= 500
+        && data.details is string && data.details.size() <= 1000
+        && data.changes is list && data.changes.size() <= 50
         && data.actorUid == request.auth.uid
         && data.actorEmail is string && data.actorEmail.size() <= 200
+        && data.actorName is string && data.actorName.size() <= 120
         && isValidRole(data.actorRole)
         && data.timestamp == request.time;
     }
@@ -535,15 +538,13 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(mediaId) && isAdminOrHigher();
     }
 
-    // ===== Admin Users (PII-Isolated RBAC) =====
+    // ===== Admin Users (PII-Isolated RBAC — Super Admin & Admin visibility; self-get for sign-in) =====
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isVerified() && (
-        request.auth.uid == adminId || isActiveStaff()
+        request.auth.uid == adminId || isAdminOrHigher()
       );
-      allow list: if isActiveStaff();
+      allow list: if isAdminOrHigher();
 
-      // Super admin can register/create, OR bootstrapped owner can self-initialize,
-      // OR a pre-invited verified user can self-activate strictly matching their invite role
       allow create: if isVerified()
         && isValidId(adminId)
         && isValidAdminUser(incoming())
@@ -554,10 +555,10 @@ service cloud.firestore {
           (isBootstrappedOwner() && adminId == request.auth.uid && incoming().role == 'super_admin' && incoming().active == true) ||
           (
             adminId == request.auth.uid
-            && incoming().email == request.auth.token.email
-            && exists(/databases/$(database)/documents/admin_invites/$(request.auth.token.email))
-            && get(/databases/$(database)/documents/admin_invites/$(request.auth.token.email)).data.active == true
-            && incoming().role == get(/databases/$(database)/documents/admin_invites/$(request.auth.token.email)).data.role
+            && incoming().email == request.auth.token.email.lower()
+            && exists(/databases/$(database)/documents/admin_invites/$(request.auth.token.email.lower()))
+            && get(/databases/$(database)/documents/admin_invites/$(request.auth.token.email.lower())).data.active == true
+            && incoming().role == get(/databases/$(database)/documents/admin_invites/$(request.auth.token.email.lower())).data.role
             && incoming().active == true
           )
         );
@@ -579,12 +580,12 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(adminId) && isSuperAdmin() && adminId != request.auth.uid;
     }
 
-    // ===== Admin Email Invites (PII-Isolated) =====
+    // ===== Admin Email Invites (PII-Isolated — Super Admin & Admin visibility; self-get for invite activation) =====
     match /admin_invites/{inviteId} {
       allow get: if isValidEmailDocId(inviteId) && isVerified() && (
-        isActiveStaff() || inviteId == request.auth.token.email
+        isAdminOrHigher() || inviteId == request.auth.token.email.lower()
       );
-      allow list: if isActiveStaff();
+      allow list: if isAdminOrHigher();
 
       allow create: if isVerified()
         && isValidEmailDocId(inviteId)
@@ -597,15 +598,15 @@ service cloud.firestore {
         && isValidAdminInvite(incoming())
         && incoming().email == existing().email
         && isSuperAdmin()
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'invitedBy', 'createdAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'role', 'active', 'invitedBy', 'createdAt']);
 
       allow delete: if isVerified() && isValidEmailDocId(inviteId) && isSuperAdmin();
     }
 
-    // ===== Immutable Activity Logs =====
+    // ===== Immutable Activity Logs (STRICTLY SUPER ADMIN READ-ONLY) =====
     match /cms_activity_logs/{logId} {
-      allow get: if isValidId(logId) && isActiveStaff();
-      allow list: if isActiveStaff();
+      allow get: if isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
 
       allow create: if isVerified()
         && isValidId(logId)
@@ -616,10 +617,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ===== Published Site Revisions (Rollback History) =====
+    // ===== Published Site Revisions (Super Admin & Admin Only; both can delete) =====
     match /cms_revisions/{revisionId} {
-      allow get: if isValidId(revisionId) && isActiveStaff();
-      allow list: if isActiveStaff();
+      allow get: if isValidId(revisionId) && isAdminOrHigher();
+      allow list: if isAdminOrHigher();
 
       allow create: if isVerified()
         && isValidId(revisionId)
@@ -627,7 +628,7 @@ service cloud.firestore {
         && isAdminOrHigher();
 
       allow update: if false;
-      allow delete: if isVerified() && isValidId(revisionId) && isSuperAdmin();
+      allow delete: if isVerified() && isValidId(revisionId) && isAdminOrHigher();
     }
   }
 }
