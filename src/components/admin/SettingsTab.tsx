@@ -3,7 +3,6 @@ import { Image as ImageIcon, RotateCcw, Save } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
 import { SiteStateData, ThemeColorsConfig, getDefaultSiteState } from '../../types/cms';
 import { MediaPickerModal } from './MediaPickerModal';
-import { VercelFirebaseGuide } from './VercelFirebaseGuide';
 
 interface SettingsTabProps {
   onToast: (msg: string) => void;
@@ -278,11 +277,6 @@ export function SettingsTab({ onToast }: SettingsTabProps) {
             />
           </label>
         </div>
-      </section>
-
-      {/* Vercel & Firebase Deployment Guide */}
-      <section className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-3">
-        <VercelFirebaseGuide onToast={onToast} />
       </section>
 
       <MediaPickerModal

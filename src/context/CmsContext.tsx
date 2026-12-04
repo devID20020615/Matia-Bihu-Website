@@ -10,6 +10,8 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -424,7 +426,19 @@ function serializeSiteStateForWrite(state: SiteStateData, user: User) {
   };
 }
 
+function isOfflineFirestoreError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    msg.includes('client is offline') ||
+    msg.includes('unavailable') ||
+    msg.includes('failed to get document because the client is offline')
+  );
+}
+
 function logSnapshotError(error: unknown, op: OperationType, path: string) {
+  if (isOfflineFirestoreError(error)) {
+    return;
+  }
   try {
     handleFirestoreError(error, op, path);
   } catch {
@@ -452,6 +466,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const [rawPublishedCommittee, setRawPublishedCommittee] = useState<CmsCommitteeRecord[] | null>(null);
   const [rawPublishedBlocks, setRawPublishedBlocks] = useState<CmsCustomBlockRecord[]>([]);
   const [publicLoaded, setPublicLoaded] = useState(false);
+  const [serverConfirmedEmpty, setServerConfirmedEmpty] = useState(false);
 
   // Admin state
   const [rawDraftSite, setRawDraftSite] = useState<SiteStateData | null>(null);
@@ -487,13 +502,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         (snap) => {
           if (snap.exists()) {
             setRawPublishedSite(mergeSiteStateWithDefaults(snap.data() as Partial<SiteStateData>));
+            setServerConfirmedEmpty(false);
+            setPublicLoaded(true);
           } else {
             setRawPublishedSite(null);
+            if (!snap.metadata.fromCache) {
+              setServerConfirmedEmpty(true);
+              setPublicLoaded(true);
+            }
           }
-          setPublicLoaded(true);
         },
         (err) => {
           logSnapshotError(err, OperationType.GET, 'site_state/published');
+          setServerConfirmedEmpty(false);
           setPublicLoaded(true);
         }
       )
@@ -573,6 +594,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Auth listener & staff resolution
+  // Auth listener & staff resolution (instant for bootstrapped Super Admin & cached staff)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
@@ -582,71 +604,127 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      setAuthLoading(true);
       const emailLower = nextUser.email.toLowerCase();
+      const cacheKey = `marbs_staff_cache_${nextUser.uid}`;
+
+      // 1. Instant 0ms verification for the primary Super Admin
+      if (emailLower === BOOTSTRAPPED_OWNER_EMAIL.toLowerCase()) {
+        const ownerProfile: AdminUserRecord = {
+          id: nextUser.uid,
+          uid: nextUser.uid,
+          email: emailLower,
+          displayName: nextUser.displayName || 'Sanmilani Super Admin',
+          photoUrl: nextUser.photoURL || '',
+          role: 'super_admin',
+          active: true,
+        };
+        setStaffProfile(ownerProfile);
+        setAuthLoading(false);
+
+        // Background sync of admins/{uid} document without blocking UI
+        void (async () => {
+          try {
+            const adminRef = doc(db, 'admins', nextUser.uid);
+            const adminSnap = await getDoc(adminRef);
+            if (adminSnap.exists()) {
+              const data = adminSnap.data() as Omit<AdminUserRecord, 'id'>;
+              setStaffProfile({ id: adminSnap.id, ...data });
+            } else {
+              await setDoc(adminRef, {
+                uid: nextUser.uid,
+                email: emailLower,
+                displayName: ownerProfile.displayName,
+                photoUrl: ownerProfile.photoUrl || '',
+                role: 'super_admin' as AdminRole,
+                active: true,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+                updatedBy: nextUser.uid,
+              });
+            }
+          } catch {
+            // Non-blocking background sync
+          }
+        })();
+        return;
+      }
+
+      // 2. Check sessionStorage cache for instant reload verification of invited staff
+      let hadCachedProfile = false;
+      if (typeof window !== 'undefined') {
+        try {
+          const cached = window.sessionStorage.getItem(cacheKey);
+          if (cached) {
+            const parsed = JSON.parse(cached) as AdminUserRecord;
+            if (parsed && parsed.uid === nextUser.uid && parsed.active) {
+              setStaffProfile(parsed);
+              setAuthLoading(false);
+              hadCachedProfile = true;
+            }
+          }
+        } catch {
+          // Ignore cache parse error
+        }
+      }
+
+      if (!hadCachedProfile) {
+        setAuthLoading(true);
+      }
 
       try {
         const adminRef = doc(db, 'admins', nextUser.uid);
-        const adminSnap = await getDoc(adminRef);
+        const adminSnap = await Promise.race([
+          getDoc(adminRef),
+          new Promise<never>((_, reject) =>
+            window.setTimeout(() => reject(new Error('Admin lookup timed out')), 4000)
+          ),
+        ]);
 
         if (adminSnap.exists()) {
           const data = adminSnap.data() as Omit<AdminUserRecord, 'id'>;
-          setStaffProfile({ id: adminSnap.id, ...data });
-        } else if (emailLower === BOOTSTRAPPED_OWNER_EMAIL.toLowerCase()) {
-          const payload = {
-            uid: nextUser.uid,
-            email: emailLower,
-            displayName: nextUser.displayName || 'Sanmilani Super Admin',
-            photoUrl: nextUser.photoURL || '',
-            role: 'super_admin' as AdminRole,
-            active: true,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-            updatedBy: nextUser.uid,
-          };
-          await setDoc(adminRef, payload);
-          setStaffProfile({
-            id: nextUser.uid,
-            uid: nextUser.uid,
-            email: emailLower,
-            displayName: payload.displayName,
-            photoUrl: payload.photoUrl,
-            role: 'super_admin',
-            active: true,
-          });
+          const resolved: AdminUserRecord = { id: adminSnap.id, ...data };
+          setStaffProfile(resolved);
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem(cacheKey, JSON.stringify(resolved));
+          }
         } else {
           const inviteRef = doc(db, 'admin_invites', emailLower);
           const inviteSnap = await getDoc(inviteRef);
           if (inviteSnap.exists() && inviteSnap.data()?.active === true) {
             const inviteData = inviteSnap.data() as Omit<AdminInviteRecord, 'id'>;
-            const payload = {
+            const resolved: AdminUserRecord = {
+              id: nextUser.uid,
               uid: nextUser.uid,
               email: emailLower,
               displayName: nextUser.displayName || inviteData.displayName || emailLower.split('@')[0],
               photoUrl: nextUser.photoURL || '',
               role: inviteData.role,
               active: true,
+            };
+            setStaffProfile(resolved);
+            if (typeof window !== 'undefined') {
+              window.sessionStorage.setItem(cacheKey, JSON.stringify(resolved));
+            }
+            void setDoc(adminRef, {
+              uid: resolved.uid,
+              email: resolved.email,
+              displayName: resolved.displayName,
+              photoUrl: resolved.photoUrl || '',
+              role: resolved.role,
+              active: true,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
               updatedBy: nextUser.uid,
-            };
-            await setDoc(adminRef, payload);
-            setStaffProfile({
-              id: nextUser.uid,
-              uid: nextUser.uid,
-              email: emailLower,
-              displayName: payload.displayName,
-              photoUrl: payload.photoUrl,
-              role: inviteData.role,
-              active: true,
             });
-          } else {
+          } else if (!hadCachedProfile) {
             setStaffProfile(null);
           }
         }
       } catch (err) {
         logSnapshotError(err, OperationType.GET, `admins/${nextUser.uid}`);
-        setStaffProfile(null);
+        if (!hadCachedProfile) {
+          setStaffProfile(null);
+        }
       } finally {
         setAuthLoading(false);
       }
@@ -825,13 +903,13 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
       unsubs.push(
         onSnapshot(
-          collection(db, 'cms_revisions'),
+          query(collection(db, 'cms_revisions'), limit(20)),
           (snap) => {
             setRevisions(
               snap.docs
                 .map((d) => ({ id: d.id, ...(d.data() as Omit<SiteRevisionRecord, 'id'>) }))
                 .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt))
-                .slice(0, 30)
+                .slice(0, 20)
             );
           },
           (err) => logSnapshotError(err, OperationType.LIST, 'cms_revisions')
@@ -847,13 +925,13 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     if (isSuperAdmin) {
       unsubs.push(
         onSnapshot(
-          collection(db, 'cms_activity_logs'),
+          query(collection(db, 'cms_activity_logs'), limit(100)),
           (snap) => {
             setActivityLogs(
               snap.docs
                 .map((d) => ({ id: d.id, ...(d.data() as Omit<ActivityLogRecord, 'id'>) }))
                 .sort((a, b) => tsToMillis(b.timestamp) - tsToMillis(a.timestamp))
-                .slice(0, 300)
+                .slice(0, 100)
             );
           },
           (err) => logSnapshotError(err, OperationType.LIST, 'cms_activity_logs')
@@ -915,21 +993,23 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       if (!user || !canPublish) return;
       setSeeding(true);
       try {
-        const pubRef = doc(db, 'site_state', 'published');
-        const pubSnap = await getDoc(pubRef);
-        if (pubSnap.exists() && !forceReset) {
-          setSeeding(false);
-          return;
+        if (!forceReset) {
+          const pubRef = doc(db, 'site_state', 'published');
+          const pubSnap = await getDoc(pubRef);
+          if (pubSnap.exists()) {
+            setSeeding(false);
+            return;
+          }
         }
 
         const batch = writeBatch(db);
-        const baseSite = getDefaultSiteState();
-        const serializedSite = serializeSiteStateForWrite(baseSite, user);
+        const pubSiteToWrite = getDefaultSiteState();
 
-        batch.set(doc(db, 'site_state', 'draft'), serializedSite);
-        batch.set(doc(db, 'site_state', 'published'), serializedSite);
+        batch.set(doc(db, 'site_state', 'published'), serializeSiteStateForWrite(pubSiteToWrite, user));
+        batch.set(doc(db, 'site_state', 'draft'), serializeSiteStateForWrite(pubSiteToWrite, user));
 
-        for (const a of getDefaultArtists()) {
+        const artistsToWrite = getDefaultArtists();
+        for (const a of artistsToWrite) {
           batch.set(doc(db, 'cms_artists', a.id), {
             name: a.name,
             role: a.role,
@@ -945,11 +1025,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           });
         }
 
-        for (const r of getDefaultReels()) {
+        const reelsToWrite = getDefaultReels();
+        for (const r of reelsToWrite) {
           batch.set(doc(db, 'cms_reels', r.id), {
             shortcode: r.shortcode,
             url: r.url,
-            platform: r.platform,
+            platform: r.platform || 'instagram',
             caption: r.caption,
             fallbackImage: r.fallbackImage,
             status: r.status,
@@ -960,7 +1041,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           });
         }
 
-        for (const m of getDefaultMoments()) {
+        const momentsToWrite = getDefaultMoments();
+        for (const m of momentsToWrite) {
           batch.set(doc(db, 'cms_moments', m.id), {
             frameNo: m.frameNo,
             caption: m.caption,
@@ -979,7 +1061,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           });
         }
 
-        for (const c of getDefaultCommittee()) {
+        const committeeToWrite = getDefaultCommittee();
+        for (const c of committeeToWrite) {
           batch.set(doc(db, 'cms_committee', c.id), {
             name: c.name,
             role: c.role,
@@ -993,13 +1076,20 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         }
 
         await batch.commit();
-        await logActivity(
+
+        void logActivity(
           forceReset ? 'reset_defaults' : 'seed_database',
           'system',
           'Matia Anchalik Rongali Bihu Sanmilani CMS',
-          'Initialized Firestore collections with official festival content'
+          `Initialized ${artistsToWrite.length} artists, ${momentsToWrite.length} moments, ${reelsToWrite.length} reels, and ${committeeToWrite.length} committee members`
         );
       } catch (err) {
+        if (isOfflineFirestoreError(err)) {
+          autoSeedTriggeredRef.current = false;
+          if (!forceReset) {
+            return;
+          }
+        }
         handleFirestoreError(err, OperationType.WRITE, 'site_state/published');
       } finally {
         setSeeding(false);
@@ -1011,6 +1101,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (
       publicLoaded &&
+      serverConfirmedEmpty &&
       isAuthorizedStaff &&
       canPublish &&
       rawPublishedSite === null &&
@@ -1019,7 +1110,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       autoSeedTriggeredRef.current = true;
       void seedDatabaseIfEmpty(false);
     }
-  }, [publicLoaded, isAuthorizedStaff, canPublish, rawPublishedSite, seedDatabaseIfEmpty]);
+  }, [publicLoaded, serverConfirmedEmpty, isAuthorizedStaff, canPublish, rawPublishedSite, seedDatabaseIfEmpty]);
 
   const signInWithGoogle = useCallback(async () => {
     await signInWithPopup(auth, googleProvider);
@@ -1041,12 +1132,15 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
       setSaving(true);
       try {
-        const payload = serializeSiteStateForWrite(targetState, user);
-        await setDoc(doc(db, 'site_state', 'draft'), payload);
         const savedHash = JSON.stringify(sanitizeSiteSnapshot(targetState));
         lastRemoteDraftHashRef.current = savedHash;
+        setRawDraftSite(targetState);
         setWorkingDraft(targetState);
-        await logActivity(
+
+        const payload = serializeSiteStateForWrite(targetState, user);
+        await setDoc(doc(db, 'site_state', 'draft'), payload);
+
+        void logActivity(
           'save_draft',
           moduleName,
           'Site Draft',
@@ -1072,12 +1166,15 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
     setSaving(true);
     try {
-      const payload = serializeSiteStateForWrite(liveState, user);
-      await setDoc(doc(db, 'site_state', 'draft'), payload);
       const savedHash = JSON.stringify(sanitizeSiteSnapshot(liveState));
       lastRemoteDraftHashRef.current = savedHash;
+      setRawDraftSite(liveState);
       setWorkingDraft(liveState);
-      await logActivity(
+
+      const payload = serializeSiteStateForWrite(liveState, user);
+      await setDoc(doc(db, 'site_state', 'draft'), payload);
+
+      void logActivity(
         'discard_draft',
         'site_state',
         'Site Draft Reset to Live',
@@ -1133,9 +1230,9 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
         const payload = serializeSiteStateForWrite(bumped, user);
 
-        // 1. Write site_state/draft + site_state/published AND promote any pending 'draft' records to 'published'
+        // 1. Write site_state/published AND promote any pending 'draft' records to 'published'
+        // (Syncing site_state/draft happens in the background right after so the primary batch payload is cut in half)
         const batch = writeBatch(db);
-        batch.set(doc(db, 'site_state', 'draft'), payload);
         batch.set(doc(db, 'site_state', 'published'), payload);
 
         let promotedCount = 0;
@@ -1201,43 +1298,49 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
         const savedHash = JSON.stringify(sanitizeSiteSnapshot(bumped));
         lastRemoteDraftHashRef.current = savedHash;
+        setRawPublishedSite(bumped);
+        setRawDraftSite(bumped);
         setWorkingDraft(bumped);
 
-        // 2. Save revision snapshot safely (stripping oversized inline images if total > 700KB)
-        try {
-          const revId = makeSafeId('rev');
-          let snapshot = sanitizeSiteSnapshot(bumped, false);
-          if (JSON.stringify(snapshot).length > 700_000) {
-            snapshot = sanitizeSiteSnapshot(bumped, true);
+        // 2. Sync site_state/draft, lightweight revision snapshot, & audit log in the background so the dialog closes immediately
+        void (async () => {
+          try {
+            await setDoc(doc(db, 'site_state', 'draft'), serializeSiteStateForWrite(bumped, user));
+          } catch (draftErr) {
+            console.warn('Background draft sync skipped:', draftErr);
           }
-          await setDoc(doc(db, 'cms_revisions', revId), {
-            label: (label || `Version ${nextVersion}`).slice(0, 160),
-            snapshot,
-            publishedBy: user.uid,
-            publishedByEmail: (user.email || '').slice(0, 200),
-            createdAt: serverTimestamp(),
-          });
-        } catch (revErr) {
-          console.warn('Revision snapshot skipped:', revErr);
-        }
 
-        // 3. Log detailed publish audit entry
-        const allDiffs = [...diffs];
-        if (promotedNames.length > 0) {
-          allDiffs.push({
-            field: 'promotedDraftItems',
-            before: `${promotedCount} draft item(s)`,
-            after: promotedNames.slice(0, 8).join(', '),
-          });
-        }
+          try {
+            const revId = makeSafeId('rev');
+            const snapshot = sanitizeSiteSnapshot(bumped, true);
+            await setDoc(doc(db, 'cms_revisions', revId), {
+              label: (label || `Version ${nextVersion}`).slice(0, 160),
+              snapshot,
+              publishedBy: user.uid,
+              publishedByEmail: (user.email || '').slice(0, 200),
+              createdAt: serverTimestamp(),
+            });
+          } catch (revErr) {
+            console.warn('Revision snapshot skipped:', revErr);
+          }
 
-        await logActivity(
-          'publish',
-          'publish',
-          `Live Version v${nextVersion}`,
-          `${label}${promotedCount > 0 ? ` · Published ${promotedCount} draft content item(s)` : ''}`,
-          allDiffs
-        );
+          const allDiffs = [...diffs];
+          if (promotedNames.length > 0) {
+            allDiffs.push({
+              field: 'promotedDraftItems',
+              before: `${promotedCount} draft item(s)`,
+              after: promotedNames.slice(0, 8).join(', '),
+            });
+          }
+
+          await logActivity(
+            'publish',
+            'publish',
+            `Live Version v${nextVersion}`,
+            `${label}${promotedCount > 0 ? ` · Published ${promotedCount} draft content item(s)` : ''}`,
+            allDiffs
+          );
+        })();
 
         return { publishedItems: promotedCount, version: nextVersion };
       } catch (err) {

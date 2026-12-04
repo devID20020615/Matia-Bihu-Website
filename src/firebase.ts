@@ -1,102 +1,20 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import appletFirebaseConfig from '../firebase-applet-config.json';
+import firebaseConfig from '../firebase-applet-config.json';
 
-export interface ResolvedFirebaseConfig {
-  apiKey: string;
-  authDomain: string;
-  projectId: string;
-  storageBucket: string;
-  messagingSenderId: string;
-  appId: string;
-  measurementId?: string;
-  firestoreDatabaseId: string;
-  source: 'vercel_env' | 'browser_override' | 'aistudio_default';
-}
-
-export const CUSTOM_FIREBASE_STORAGE_KEY = 'marbs_custom_firebase_config_v1';
-
-function readBrowserConfigOverride(): Partial<ResolvedFirebaseConfig> | null {
-  if (typeof window === 'undefined') return null;
+if (typeof window !== 'undefined') {
   try {
-    const raw = window.localStorage.getItem(CUSTOM_FIREBASE_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ResolvedFirebaseConfig>;
-    if (parsed && typeof parsed.apiKey === 'string' && parsed.apiKey.trim() && typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
-      return parsed;
-    }
+    window.localStorage.removeItem('marbs_custom_firebase_config_v1');
+    window.localStorage.removeItem('marbs_custom_firebase_config_v2');
+    window.localStorage.removeItem('marbs_migration_snapshot_v1');
   } catch {
-    // Ignore malformed localStorage entries
+    // Ignore localStorage cleanup errors
   }
-  return null;
 }
 
-function resolveFirebaseConfig(): ResolvedFirebaseConfig {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
-  const envApiKey = (env.VITE_FIREBASE_API_KEY || '').trim();
-  const envProjectId = (env.VITE_FIREBASE_PROJECT_ID || '').trim();
-
-  if (envApiKey && envProjectId) {
-    return {
-      apiKey: envApiKey,
-      authDomain: (env.VITE_FIREBASE_AUTH_DOMAIN || `${envProjectId}.firebaseapp.com`).trim(),
-      projectId: envProjectId,
-      storageBucket: (env.VITE_FIREBASE_STORAGE_BUCKET || `${envProjectId}.firebasestorage.app`).trim(),
-      messagingSenderId: (env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim(),
-      appId: (env.VITE_FIREBASE_APP_ID || '').trim(),
-      measurementId: (env.VITE_FIREBASE_MEASUREMENT_ID || '').trim(),
-      firestoreDatabaseId: (env.VITE_FIREBASE_DATABASE_ID || '(default)').trim(),
-      source: 'vercel_env',
-    };
-  }
-
-  const browserOverride = readBrowserConfigOverride();
-  if (browserOverride && browserOverride.apiKey && browserOverride.projectId) {
-    const pid = browserOverride.projectId.trim();
-    return {
-      apiKey: browserOverride.apiKey.trim(),
-      authDomain: (browserOverride.authDomain || `${pid}.firebaseapp.com`).trim(),
-      projectId: pid,
-      storageBucket: (browserOverride.storageBucket || `${pid}.firebasestorage.app`).trim(),
-      messagingSenderId: (browserOverride.messagingSenderId || '').trim(),
-      appId: (browserOverride.appId || '').trim(),
-      measurementId: (browserOverride.measurementId || '').trim(),
-      firestoreDatabaseId: (browserOverride.firestoreDatabaseId || '(default)').trim(),
-      source: 'browser_override',
-    };
-  }
-
-  return {
-    apiKey: appletFirebaseConfig.apiKey,
-    authDomain: appletFirebaseConfig.authDomain,
-    projectId: appletFirebaseConfig.projectId,
-    storageBucket: appletFirebaseConfig.storageBucket,
-    messagingSenderId: appletFirebaseConfig.messagingSenderId,
-    appId: appletFirebaseConfig.appId,
-    measurementId: appletFirebaseConfig.measurementId || '',
-    firestoreDatabaseId: appletFirebaseConfig.firestoreDatabaseId || '(default)',
-    source: 'aistudio_default',
-  };
-}
-
-export const activeFirebaseConfig: ResolvedFirebaseConfig = resolveFirebaseConfig();
-
-const app = initializeApp({
-  apiKey: activeFirebaseConfig.apiKey,
-  authDomain: activeFirebaseConfig.authDomain,
-  projectId: activeFirebaseConfig.projectId,
-  storageBucket: activeFirebaseConfig.storageBucket,
-  messagingSenderId: activeFirebaseConfig.messagingSenderId,
-  appId: activeFirebaseConfig.appId,
-  measurementId: activeFirebaseConfig.measurementId,
-});
-
-export const db =
-  !activeFirebaseConfig.firestoreDatabaseId || activeFirebaseConfig.firestoreDatabaseId === '(default)'
-    ? getFirestore(app)
-    : getFirestore(app, activeFirebaseConfig.firestoreDatabaseId);
-
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
