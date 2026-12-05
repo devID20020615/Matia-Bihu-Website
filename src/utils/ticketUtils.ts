@@ -1,5 +1,9 @@
 import QRCode from 'qrcode';
-import { TicketBookingRecord, TicketDesignConfig } from '../types/cms';
+import {
+  TicketAutomationConfig,
+  TicketBookingRecord,
+  TicketDesignConfig,
+} from '../types/cms';
 
 /**
  * Strips spaces, dashes, and leading +91 / 91 / 0 to return a clean 10-digit Indian mobile number.
@@ -24,11 +28,35 @@ export function isValidIndianMobile(raw: string): boolean {
 }
 
 export function formatIndianPhone(raw: string): string {
-  const d = normalizeIndianPhone(raw);
+  const trimmed = String(raw || '').trim();
+  if (trimmed.includes('•') || trimmed.includes('*')) {
+    return trimmed;
+  }
+  const d = normalizeIndianPhone(trimmed);
   if (d.length === 10) {
     return `+91 ${d.slice(0, 5)} ${d.slice(5)}`;
   }
-  return raw ? `+91 ${d}` : '+91';
+  return trimmed ? `+91 ${d}` : '+91';
+}
+
+/**
+ * Masks a 10-digit phone number for the public shareable /ticket/:ticketId pass page.
+ */
+export function maskIndianPhone(raw: string): string {
+  const d = normalizeIndianPhone(raw);
+  if (d.length === 10) {
+    return `+91 ••••• •${d.slice(6)}`;
+  }
+  return '+91 ••••• •••••';
+}
+
+export function getPublicTicketUrl(ticketId: string): string {
+  const cleanId = encodeURIComponent(ticketId.trim().toUpperCase());
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://matiaanchalikrongalibihu.vercel.app';
+  return `${origin}/ticket/${cleanId}`;
 }
 
 /**
@@ -147,10 +175,14 @@ export function buildWhatsappTicketMessage(
 ): string {
   const passCount = booking.quantity > 1 ? `${booking.quantity} Passes` : '1 Pass';
   const amountText = booking.totalAmount > 0 ? `₹${booking.totalAmount.toLocaleString('en-IN')}` : 'Free Entry';
+  const passUrl = getPublicTicketUrl(booking.ticketId);
   return [
     `Namaskar ${booking.fullName}!`,
     ``,
     `Your official Digital E-Ticket Pass for *${design.eventTitle}* is confirmed.`,
+    ``,
+    `*View & Download Official Pass (QR):*`,
+    passUrl,
     ``,
     `*Ticket ID:* ${booking.ticketId}`,
     `*Pass Tier:* ${booking.tierName} (${passCount})`,
@@ -159,9 +191,8 @@ export function buildWhatsappTicketMessage(
     `*Gate Opens:* ${design.gateTime}`,
     `*Venue:* ${design.venue}`,
     `*Pass Value:* ${amountText}`,
-    `*Verification Ref:* ${booking.verificationHash.slice(0, 8)}`,
     ``,
-    `Please present the attached e-ticket QR code at the Matia entry gate for instant verification. Rongali Bihur Hiyabhora Xubhesa!`,
+    `Open the link above to view or download your QR pass and show it at the Matia entry gate for instant verification. Rongali Bihur Hiyabhora Xubhesa!`,
   ].join('\n');
 }
 
@@ -172,6 +203,220 @@ export function buildWhatsappSendUrl(
   const phone10 = normalizeIndianPhone(booking.phone);
   const msg = encodeURIComponent(buildWhatsappTicketMessage(booking, design));
   return `https://wa.me/91${phone10}?text=${msg}`;
+}
+
+/**
+ * Generates a "Save Link to My WhatsApp" URL for attendees right after auto-issued booking.
+ */
+export function buildSelfWhatsappSaveUrl(
+  booking: {
+    ticketId: string;
+    fullName: string;
+    phone: string;
+    tierName: string;
+    entryZone: string;
+    eventNight: string;
+    quantity: number;
+  },
+  design: TicketDesignConfig
+): string {
+  const phone10 = normalizeIndianPhone(booking.phone);
+  const passUrl = getPublicTicketUrl(booking.ticketId);
+  const passCount = booking.quantity > 1 ? `${booking.quantity} Passes` : '1 Pass';
+  const text = [
+    `My Official E-Ticket — *${design.eventTitle}*`,
+    ``,
+    `Open / Download Digital Pass (QR):`,
+    passUrl,
+    ``,
+    `Ticket ID: ${booking.ticketId}`,
+    `Name: ${booking.fullName}`,
+    `Tier: ${booking.tierName} (${passCount})`,
+    `Date: ${booking.eventNight || design.eventDate}`,
+    `Gate Opens: ${design.gateTime}`,
+    `Venue: ${design.venue}`,
+  ].join('\n');
+  const encoded = encodeURIComponent(text);
+  return phone10.length === 10
+    ? `https://wa.me/91${phone10}?text=${encoded}`
+    : `https://wa.me/?text=${encoded}`;
+}
+
+/**
+ * Parses event date/time into calendar start/end timestamps (defaults to 16 April 2027, 5:30 PM IST).
+ */
+function resolveEventCalendarDates(eventDateText: string): { startUtc: string; endUtc: string } {
+  const yearMatch = String(eventDateText || '').match(/\b(20\d{2})\b/);
+  const year = yearMatch ? Number(yearMatch[1]) : 2027;
+  const dayMatch = String(eventDateText || '').match(/\b(\d{1,2})\b/);
+  const day = dayMatch ? Math.min(28, Math.max(1, Number(dayMatch[1]))) : 16;
+  const monthNames = [
+    'jan', 'feb', 'mar', 'apr', 'may', 'jun',
+    'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+  ];
+  const lower = String(eventDateText || '').toLowerCase();
+  const foundMonth = monthNames.findIndex((m) => lower.includes(m));
+  const month = foundMonth >= 0 ? foundMonth : 3; // April (0-indexed)
+
+  // 5:30 PM IST = 12:00 PM UTC; 10:30 PM IST = 17:00 UTC
+  const start = new Date(Date.UTC(year, month, day, 12, 0, 0));
+  const end = new Date(Date.UTC(year, month, day, 17, 0, 0));
+  const fmt = (d: Date) =>
+    d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  return { startUtc: fmt(start), endUtc: fmt(end) };
+}
+
+export function buildGoogleCalendarUrl(
+  ticket: {
+    ticketId: string;
+    fullName: string;
+    tierName: string;
+    entryZone: string;
+    eventNight: string;
+    quantity: number;
+  },
+  design: TicketDesignConfig
+): string {
+  const { startUtc, endUtc } = resolveEventCalendarDates(ticket.eventNight || design.eventDate);
+  const passUrl = getPublicTicketUrl(ticket.ticketId);
+  const title = `${design.eventTitle} — ${ticket.tierName}`;
+  const details = [
+    `Official Digital E-Ticket Pass`,
+    `Ticket ID: ${ticket.ticketId}`,
+    `Pass Holder: ${ticket.fullName}`,
+    `Tier: ${ticket.tierName} (${ticket.quantity} ${ticket.quantity === 1 ? 'Guest' : 'Guests'})`,
+    `Entry Zone: ${ticket.entryZone}`,
+    `Gates Open: ${design.gateTime}`,
+    ``,
+    `View / Download QR Pass: ${passUrl}`,
+  ].join('\n');
+
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: title,
+    dates: `${startUtc}/${endUtc}`,
+    location: design.venue || 'Matia, Goalpara, Assam',
+    details,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+export function downloadTicketIcsFile(
+  ticket: {
+    ticketId: string;
+    fullName: string;
+    tierName: string;
+    entryZone: string;
+    eventNight: string;
+    quantity: number;
+  },
+  design: TicketDesignConfig
+): void {
+  const { startUtc, endUtc } = resolveEventCalendarDates(ticket.eventNight || design.eventDate);
+  const passUrl = getPublicTicketUrl(ticket.ticketId);
+  const esc = (s: string) =>
+    String(s || '')
+      .replace(/\\/g, '\\\\')
+      .replace(/;/g, '\\;')
+      .replace(/,/g, '\\,')
+      .replace(/\n/g, '\\n');
+
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Matia Anchalik Rongali Bihu Sanmilani//Digital E-Ticket//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:${ticket.ticketId}@matiaanchalikrongalibihu.vercel.app`,
+    `DTSTAMP:${startUtc}`,
+    `DTSTART:${startUtc}`,
+    `DTEND:${endUtc}`,
+    `SUMMARY:${esc(`${design.eventTitle} — ${ticket.tierName}`)}`,
+    `LOCATION:${esc(design.venue || 'Matia, Goalpara, Assam')}`,
+    `DESCRIPTION:${esc(`Official E-Ticket Pass (${ticket.ticketId}) for ${ticket.fullName}. Entry Zone: ${ticket.entryZone}. Gates Open: ${design.gateTime}. Open QR Pass: ${passUrl}`)}`,
+    `URL:${passUrl}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${ticket.ticketId}_Rongali_Bihu.ics`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export interface AutomatedDeliveryResult {
+  ok: boolean;
+  email?: { status: string; message?: string };
+  webhook?: { status: string; message?: string };
+  error?: string;
+}
+
+/**
+ * Triggers optional serverless /api/send-ticket delivery (Resend email and/or WhatsApp API webhook).
+ * Non-blocking and safe if server API keys have not been configured yet.
+ */
+export async function triggerAutomatedTicketDelivery(params: {
+  booking: TicketBookingRecord;
+  design: TicketDesignConfig;
+  automation?: TicketAutomationConfig;
+  eventType: 'issued' | 'approved' | 'test';
+}): Promise<AutomatedDeliveryResult> {
+  const { booking, design, automation, eventType } = params;
+  const shouldEmail = Boolean(automation?.emailEnabled && booking.email);
+  const shouldWebhook = Boolean(automation?.webhookEnabled);
+
+  if (eventType !== 'test' && !shouldEmail && !shouldWebhook) {
+    return {
+      ok: true,
+      email: { status: 'disabled' },
+      webhook: { status: 'disabled' },
+    };
+  }
+
+  try {
+    const res = await fetch('/api/send-ticket', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventType,
+        ticketId: booking.ticketId,
+        verificationHash: booking.verificationHash,
+        tierId: booking.tierId,
+        fullName: booking.fullName,
+        phone: normalizeIndianPhone(booking.phone),
+        email: booking.email || '',
+        tierName: booking.tierName,
+        entryZone: booking.entryZone,
+        eventNight: booking.eventNight || design.eventDate,
+        gateTime: design.gateTime,
+        venue: design.venue,
+        eventTitle: design.eventTitle,
+        quantity: booking.quantity,
+        totalAmount: booking.totalAmount,
+        status: booking.status,
+        ticketUrl: getPublicTicketUrl(booking.ticketId),
+        sendEmail: eventType === 'test' ? Boolean(automation?.emailEnabled) : shouldEmail,
+        sendWebhook: eventType === 'test' ? Boolean(automation?.webhookEnabled) : shouldWebhook,
+        webhookUrl: automation?.webhookUrl || '',
+        webhookProvider: automation?.webhookProvider || 'generic',
+        replyToEmail: automation?.replyToEmail || '',
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as Partial<AutomatedDeliveryResult>;
+    return { ...data, ok: res.ok && data.ok !== false };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Automated delivery request failed',
+    };
+  }
 }
 
 /**

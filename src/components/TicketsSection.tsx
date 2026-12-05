@@ -4,11 +4,14 @@ import QRCode from 'qrcode';
 import {
   ArrowRight,
   Calendar,
+  CalendarPlus,
   Check,
   CheckCircle2,
   Copy,
+  Download,
   ExternalLink,
   MapPin,
+  MessageCircle,
   Minus,
   Plus,
   ShieldCheck,
@@ -24,10 +27,16 @@ import {
 } from '../types/cms';
 import { useCms } from '../context/CmsContext';
 import {
+  buildGoogleCalendarUrl,
+  buildSelfWhatsappSaveUrl,
+  downloadTicketIcsFile,
+  downloadTicketPng,
   formatIndianPhone,
+  getPublicTicketUrl,
   isValidIndianMobile,
   normalizeIndianPhone,
 } from '../utils/ticketUtils';
+import { DigitalTicketPass } from './DigitalTicketPass';
 import { JaapiMedallion } from './AssameseAnimations';
 
 interface TicketsSectionProps {
@@ -67,8 +76,11 @@ export function TicketsSection({
   const [submitting, setSubmitting] = useState(false);
   const [confirmedBooking, setConfirmedBooking] = useState<TicketBookingRecord | null>(null);
   const [copiedTicketId, setCopiedTicketId] = useState(false);
+  const [copiedPassLink, setCopiedPassLink] = useState(false);
+  const [downloadingPassPng, setDownloadingPassPng] = useState(false);
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [upiQrUrl, setUpiQrUrl] = useState('');
+  const autoIssueMode = ticketing.autoIssueEnabled !== false;
 
   const selectedTier = useMemo(
     () => visibleTiers.find((t) => t.id === selectedTierId) || visibleTiers[0] || null,
@@ -135,6 +147,7 @@ export function TicketsSection({
     setFormError(null);
     setConfirmedBooking(null);
     setCopiedTicketId(false);
+    setCopiedPassLink(false);
     setModalOpen(true);
   };
 
@@ -425,7 +438,7 @@ export function TicketsSection({
             </span>
           </div>
           <span className="font-mono text-[11px] text-[#d3a347]/80">
-            Official WhatsApp Pass Delivery
+            {autoIssueMode ? 'Instant Digital E-Ticket + WhatsApp Link' : 'Official WhatsApp Pass Delivery'}
           </span>
         </div>
       </div>
@@ -465,7 +478,11 @@ export function TicketsSection({
                       id="ticket-booking-modal-title"
                       className="font-editorial font-semibold text-2xl sm:text-3xl leading-tight"
                     >
-                      {confirmedBooking ? 'Booking Request Received' : 'Reserve Digital E-Ticket'}
+                      {confirmedBooking
+                        ? confirmedBooking.status === 'approved'
+                          ? 'Your Official E-Ticket Pass'
+                          : 'Booking Request Received'
+                        : 'Reserve Digital E-Ticket'}
                     </h3>
                   </div>
                 </div>
@@ -481,92 +498,206 @@ export function TicketsSection({
 
               <div className="overflow-y-auto px-5 sm:px-7 py-5 space-y-5">
                 {confirmedBooking ? (
-                  <div className="space-y-5 py-2">
-                    <div className="flex flex-col items-center text-center space-y-3">
-                      <div className="w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400">
-                        <CheckCircle2 className="w-8 h-8" />
+                  confirmedBooking.status === 'approved' ? (
+                    <div className="space-y-4 py-1">
+                      <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-300">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          Your digital pass <strong className="font-mono">{confirmedBooking.ticketId}</strong> is issued and ready for gate entry!
+                        </span>
                       </div>
-                      <p className="text-sm sm:text-[15px] leading-relaxed text-[#efe5ce]/90 max-w-md">
-                        Thank you! Your ticket request has been received. Your official digital e-ticket pass will be verified and shared directly on your WhatsApp shortly.
-                      </p>
-                    </div>
 
-                    {/* Booking Reference Box */}
-                    <div className="rounded-xl border border-[#d3a347]/40 bg-[#1f1210] p-4 flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <span className="block font-mono text-[10px] uppercase tracking-widest text-[#efe5ce]/60">
-                          Your Booking Reference ID
-                        </span>
-                        <span className="font-mono text-xl sm:text-2xl font-bold tracking-wider text-[#d3a347] tabular-nums">
-                          {confirmedBooking.ticketId}
-                        </span>
+                      {/* Instant On-Screen Collectible Digital E-Ticket */}
+                      <div className="rounded-2xl bg-[#0c0706] p-3 sm:p-4 flex justify-center border border-[#efe5ce]/10">
+                        <DigitalTicketPass ticket={confirmedBooking} design={ticketing.design} />
                       </div>
+
+                      {/* Primary Action Buttons: Download PNG + Save Link to My WhatsApp */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          disabled={downloadingPassPng}
+                          onClick={async () => {
+                            setDownloadingPassPng(true);
+                            try {
+                              await downloadTicketPng(confirmedBooking, ticketing.design);
+                            } finally {
+                              setDownloadingPassPng(false);
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#d3a347] text-[#140b09] px-4 py-3 text-xs font-bold tracking-wide hover:bg-[#e1b45a] transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          <Download className="w-4 h-4" />
+                          <span>{downloadingPassPng ? 'Generating PNG…' : 'Download E-Ticket (PNG)'}</span>
+                        </button>
+
+                        <a
+                          href={buildSelfWhatsappSaveUrl(confirmedBooking, ticketing.design)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 text-white px-4 py-3 text-xs font-bold tracking-wide hover:bg-emerald-500 transition-colors"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          <span>Save Link to My WhatsApp</span>
+                        </a>
+                      </div>
+
+                      {/* Secondary Actions: Direct Pass Link, Copy Link, Add to Calendar */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                        <a
+                          href={getPublicTicketUrl(confirmedBooking.ticketId)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#efe5ce]/15 bg-[#1f1210] px-3 py-2 font-medium text-[#efe5ce] hover:border-[#d3a347]/50 transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 text-[#d3a347]" />
+                          <span>Open Pass</span>
+                        </a>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyText(getPublicTicketUrl(confirmedBooking.ticketId), () => {
+                              setCopiedPassLink(true);
+                              window.setTimeout(() => setCopiedPassLink(false), 2400);
+                            })
+                          }
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#efe5ce]/15 bg-[#1f1210] px-3 py-2 font-medium text-[#efe5ce] hover:border-[#d3a347]/50 transition-colors cursor-pointer"
+                        >
+                          {copiedPassLink ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5 text-[#d3a347]" />
+                          )}
+                          <span>{copiedPassLink ? 'Copied!' : 'Copy Link'}</span>
+                        </button>
+
+                        <a
+                          href={buildGoogleCalendarUrl(confirmedBooking, ticketing.design)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#efe5ce]/15 bg-[#1f1210] px-3 py-2 font-medium text-[#efe5ce] hover:border-[#d3a347]/50 transition-colors"
+                        >
+                          <CalendarPlus className="w-3.5 h-3.5 text-[#d3a347]" />
+                          <span>Google Cal</span>
+                        </a>
+
+                        <button
+                          type="button"
+                          onClick={() => downloadTicketIcsFile(confirmedBooking, ticketing.design)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#efe5ce]/15 bg-[#1f1210] px-3 py-2 font-medium text-[#efe5ce] hover:border-[#d3a347]/50 transition-colors cursor-pointer"
+                        >
+                          <Calendar className="w-3.5 h-3.5 text-[#d3a347]" />
+                          <span>Save .ICS</span>
+                        </button>
+                      </div>
+
                       <button
                         type="button"
-                        onClick={() =>
-                          void handleCopyText(confirmedBooking.ticketId, () => {
-                            setCopiedTicketId(true);
-                            window.setTimeout(() => setCopiedTicketId(false), 2400);
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#d3a347] text-[#140b09] px-3.5 py-2 text-xs font-semibold hover:bg-[#e1b45a] cursor-pointer"
+                        onClick={() => setModalOpen(false)}
+                        className="w-full py-2.5 rounded-xl border border-[#efe5ce]/20 text-xs font-kicker tracking-[0.18em] hover:bg-[#efe5ce]/10 cursor-pointer"
                       >
-                        {copiedTicketId ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" /> Copied ID
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" /> Copy Reference ID
-                          </>
-                        )}
+                        DONE
                       </button>
                     </div>
-
-                    {/* Summary Grid */}
-                    <div className="rounded-xl border border-[#efe5ce]/10 bg-[#120908] p-4 grid grid-cols-2 gap-3 text-xs">
-                      <div>
-                        <span className="block text-[10px] uppercase tracking-wider text-[#efe5ce]/50">Attendee</span>
-                        <span className="font-medium text-[#efe5ce] mt-0.5 block">{confirmedBooking.fullName}</span>
-                      </div>
-                      <div>
-                        <span className="block text-[10px] uppercase tracking-wider text-[#efe5ce]/50">WhatsApp</span>
-                        <span className="font-medium text-[#efe5ce] tabular-nums mt-0.5 block">
-                          {formatIndianPhone(confirmedBooking.phone)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="block text-[10px] uppercase tracking-wider text-[#efe5ce]/50">Pass Tier</span>
-                        <span className="font-medium text-[#efe5ce] mt-0.5 block">
-                          {confirmedBooking.tierName} × {confirmedBooking.quantity}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="block text-[10px] uppercase tracking-wider text-[#efe5ce]/50">Total Value</span>
-                        <span className="font-medium text-[#d3a347] tabular-nums mt-0.5 block">
-                          {confirmedBooking.totalAmount > 0
-                            ? `₹${confirmedBooking.totalAmount.toLocaleString('en-IN')}`
-                            : 'Free Entry'}
-                        </span>
-                      </div>
-                      {confirmedBooking.utrReference && (
-                        <div className="col-span-2">
-                          <span className="block text-[10px] uppercase tracking-wider text-[#efe5ce]/50">
-                            UPI / UTR Reference
-                          </span>
-                          <span className="font-mono text-[#efe5ce] mt-0.5 block">{confirmedBooking.utrReference}</span>
+                  ) : (
+                    <div className="space-y-5 py-2">
+                      <div className="flex flex-col items-center text-center space-y-3">
+                        <div className="w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400">
+                          <CheckCircle2 className="w-8 h-8" />
                         </div>
-                      )}
-                    </div>
+                        <p className="text-sm sm:text-[15px] leading-relaxed text-[#efe5ce]/90 max-w-md">
+                          Thank you! Your ticket request has been received. Your official digital e-ticket pass will be verified and shared directly on your WhatsApp shortly.
+                        </p>
+                      </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setModalOpen(false)}
-                      className="w-full py-3 rounded-xl border border-[#efe5ce]/20 text-xs font-kicker tracking-[0.18em] hover:bg-[#efe5ce]/10 cursor-pointer"
-                    >
-                      DONE
-                    </button>
-                  </div>
+                      {/* Booking Reference Box */}
+                      <div className="rounded-xl border border-[#d3a347]/40 bg-[#1f1210] p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <span className="block font-mono text-[10px] uppercase tracking-widest text-[#efe5ce]/60">
+                            Your Booking Reference ID
+                          </span>
+                          <span className="font-mono text-xl sm:text-2xl font-bold tracking-wider text-[#d3a347] tabular-nums">
+                            {confirmedBooking.ticketId}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyText(confirmedBooking.ticketId, () => {
+                              setCopiedTicketId(true);
+                              window.setTimeout(() => setCopiedTicketId(false), 2400);
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#d3a347] text-[#140b09] px-3.5 py-2 text-xs font-semibold hover:bg-[#e1b45a] cursor-pointer"
+                        >
+                          {copiedTicketId ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" /> Copied ID
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" /> Copy Reference ID
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Summary Grid */}
+                      <div className="rounded-xl border border-[#efe5ce]/10 bg-[#120908] p-4 grid grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <span className="block text-[10px] uppercase tracking-wider text-[#efe5ce]/50">Attendee</span>
+                          <span className="font-medium text-[#efe5ce] mt-0.5 block">{confirmedBooking.fullName}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] uppercase tracking-wider text-[#efe5ce]/50">WhatsApp</span>
+                          <span className="font-medium text-[#efe5ce] tabular-nums mt-0.5 block">
+                            {formatIndianPhone(confirmedBooking.phone)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] uppercase tracking-wider text-[#efe5ce]/50">Pass Tier</span>
+                          <span className="font-medium text-[#efe5ce] mt-0.5 block">
+                            {confirmedBooking.tierName} × {confirmedBooking.quantity}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] uppercase tracking-wider text-[#efe5ce]/50">Total Value</span>
+                          <span className="font-medium text-[#d3a347] tabular-nums mt-0.5 block">
+                            {confirmedBooking.totalAmount > 0
+                              ? `₹${confirmedBooking.totalAmount.toLocaleString('en-IN')}`
+                              : 'Free Entry'}
+                          </span>
+                        </div>
+                        {confirmedBooking.utrReference && (
+                          <div className="col-span-2">
+                            <span className="block text-[10px] uppercase tracking-wider text-[#efe5ce]/50">
+                              UPI / UTR Reference
+                            </span>
+                            <span className="font-mono text-[#efe5ce] mt-0.5 block">{confirmedBooking.utrReference}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={getPublicTicketUrl(confirmedBooking.ticketId)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#d3a347]/40 bg-[#1f1210] px-4 py-2.5 text-xs font-medium text-[#d3a347] hover:bg-[#2a1714]"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" /> Track Pass Status
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setModalOpen(false)}
+                          className="flex-1 py-2.5 rounded-xl border border-[#efe5ce]/20 text-xs font-kicker tracking-[0.18em] hover:bg-[#efe5ce]/10 cursor-pointer"
+                        >
+                          DONE
+                        </button>
+                      </div>
+                    </div>
+                  )
                 ) : (
                   <form onSubmit={handleSubmit} className="space-y-4">
                     {/* Tier Selector & Quantity */}
@@ -804,10 +935,16 @@ export function TicketsSection({
                       className="w-full py-3.5 px-5 rounded-xl bg-[#d3a347] text-[#140b09] font-kicker text-xs font-semibold tracking-[0.18em] hover:bg-[#e1b45a] transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {submitting
-                        ? 'SUBMITTING REQUEST…'
-                        : totalAmount > 0
-                          ? `CONFIRM PASS REQUEST · ₹${totalAmount.toLocaleString('en-IN')}`
-                          : 'CONFIRM FREE PASS REQUEST'}
+                        ? autoIssueMode
+                          ? 'GENERATING YOUR E-TICKET…'
+                          : 'SUBMITTING REQUEST…'
+                        : autoIssueMode
+                          ? totalAmount > 0
+                            ? `GENERATE E-TICKET PASS · ₹${totalAmount.toLocaleString('en-IN')}`
+                            : 'GENERATE FREE E-TICKET NOW'
+                          : totalAmount > 0
+                            ? `CONFIRM PASS REQUEST · ₹${totalAmount.toLocaleString('en-IN')}`
+                            : 'CONFIRM FREE PASS REQUEST'}
                     </button>
                   </form>
                 )}

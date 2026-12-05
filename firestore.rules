@@ -350,7 +350,40 @@ service cloud.firestore {
     }
 
     function isValidBookingStatus(status) {
-      return status is string && status in ['pending', 'sent', 'checked_in', 'cancelled'];
+      return status is string && status in ['pending', 'approved', 'sent', 'checked_in', 'cancelled'];
+    }
+
+    function isAutoIssueEnabled() {
+      let pub = get(/databases/$(database)/documents/site_state/published).data;
+      return !('ticketing' in pub)
+        || !(pub.ticketing is map)
+        || !('autoIssueEnabled' in pub.ticketing)
+        || pub.ticketing.autoIssueEnabled == true;
+    }
+
+    function isValidPublicPass(data, passId) {
+      return data is map
+        && data.keys().hasAll([
+          'ticketId', 'verificationHash', 'fullName', 'maskedPhone',
+          'tierId', 'tierName', 'entryZone', 'eventNight',
+          'quantity', 'totalAmount', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketId', 'verificationHash', 'fullName', 'maskedPhone',
+          'tierId', 'tierName', 'entryZone', 'eventNight',
+          'quantity', 'totalAmount', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ticketId is string && data.ticketId == passId && data.ticketId.size() >= 6 && data.ticketId.size() <= 40
+        && data.verificationHash is string && data.verificationHash.size() >= 8 && data.verificationHash.size() <= 32
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.maskedPhone is string && data.maskedPhone.size() <= 32
+        && data.tierId is string && data.tierId.size() >= 1 && data.tierId.size() <= 80
+        && data.tierName is string && data.tierName.size() >= 1 && data.tierName.size() <= 120
+        && data.entryZone is string && data.entryZone.size() <= 80
+        && data.eventNight is string && data.eventNight.size() <= 120
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 10
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000
+        && isValidBookingStatus(data.status);
     }
 
     function isValidTicketBookingFields(data, bookingId) {
@@ -367,7 +400,9 @@ service cloud.firestore {
           'ticketId', 'verificationHash', 'fullName', 'phone', 'email', 'village',
           'tierId', 'tierName', 'entryZone', 'eventNight',
           'unitPrice', 'quantity', 'totalAmount', 'utrReference',
-          'status', 'source', 'whatsappSentAt', 'whatsappSentBy',
+          'status', 'source',
+          'approvedAt', 'approvedBy', 'approvedByName',
+          'whatsappSentAt', 'whatsappSentBy', 'whatsappSentByName',
           'checkedInAt', 'checkedInBy', 'checkedInByName', 'notes',
           'createdAt', 'updatedAt'
         ])
@@ -387,7 +422,10 @@ service cloud.firestore {
         && data.utrReference is string && data.utrReference.size() <= 80
         && isValidBookingStatus(data.status)
         && data.source is string && data.source in ['public', 'walk_in']
+        && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128))
+        && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
         && data.whatsappSentBy is string && data.whatsappSentBy.size() <= 128
+        && (!('whatsappSentByName' in data) || (data.whatsappSentByName is string && data.whatsappSentByName.size() <= 120))
         && data.checkedInBy is string && data.checkedInBy.size() <= 128
         && data.checkedInByName is string && data.checkedInByName.size() <= 120
         && data.notes is string && data.notes.size() <= 300;
@@ -760,9 +798,19 @@ service cloud.firestore {
         && (
           (
             incoming().source == 'public'
-            && incoming().status == 'pending'
+            && (
+              incoming().status == 'pending' ||
+              (
+                incoming().status == 'approved'
+                && (!exists(/databases/$(database)/documents/site_state/published) || isAutoIssueEnabled())
+              )
+            )
+            && (!('approvedAt' in incoming()) || incoming().approvedAt == null)
+            && (!('approvedBy' in incoming()) || incoming().approvedBy == '')
+            && (!('approvedByName' in incoming()) || incoming().approvedByName == '')
             && incoming().whatsappSentAt == null
             && incoming().whatsappSentBy == ''
+            && (!('whatsappSentByName' in incoming()) || incoming().whatsappSentByName == '')
             && incoming().checkedInAt == null
             && incoming().checkedInBy == ''
             && incoming().checkedInByName == ''
@@ -788,12 +836,51 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'whatsappSentAt', 'whatsappSentBy',
+          'status',
+          'approvedAt', 'approvedBy', 'approvedByName',
+          'whatsappSentAt', 'whatsappSentBy', 'whatsappSentByName',
           'checkedInAt', 'checkedInBy', 'checkedInByName',
           'notes', 'utrReference', 'updatedAt'
         ]);
 
       allow delete: if isVerified() && isValidId(bookingId) && isAdminOrHigher();
+    }
+
+    // ===== Public Shareable Digital Passes (/ticket/:ticketId — PII-Minimized, Single-Doc Get Only, No Listing) =====
+    match /public_passes/{passId} {
+      allow get: if isValidId(passId);
+      allow list: if false;
+
+      allow create: if isValidId(passId)
+        && isValidPublicPass(incoming(), passId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isVerified() && isActiveStaff()) ||
+          (
+            existsAfter(/databases/$(database)/documents/ticket_bookings/$(passId))
+            && getAfter(/databases/$(database)/documents/ticket_bookings/$(passId)).data.ticketId == passId
+            && getAfter(/databases/$(database)/documents/ticket_bookings/$(passId)).data.verificationHash == incoming().verificationHash
+            && getAfter(/databases/$(database)/documents/ticket_bookings/$(passId)).data.status == incoming().status
+          )
+        );
+
+      allow update: if isVerified()
+        && isActiveStaff()
+        && isValidId(passId)
+        && isValidPublicPass(incoming(), passId)
+        && incoming().ticketId == existing().ticketId
+        && incoming().verificationHash == existing().verificationHash
+        && incoming().fullName == existing().fullName
+        && incoming().maskedPhone == existing().maskedPhone
+        && incoming().tierId == existing().tierId
+        && incoming().quantity == existing().quantity
+        && incoming().totalAmount == existing().totalAmount
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isVerified() && isValidId(passId) && isAdminOrHigher();
     }
   }
 }

@@ -91,7 +91,17 @@ export type SectionKey =
   | 'faq'
   | 'footer';
 
-export type TicketBookingStatus = 'pending' | 'sent' | 'checked_in' | 'cancelled';
+export type TicketBookingStatus = 'pending' | 'approved' | 'sent' | 'checked_in' | 'cancelled';
+
+export type TicketWebhookProvider = 'generic' | 'wati' | 'interakt' | 'aisensy' | 'meta_cloud';
+
+export interface TicketAutomationConfig {
+  emailEnabled: boolean;
+  webhookEnabled: boolean;
+  webhookUrl: string;
+  webhookProvider: TicketWebhookProvider;
+  replyToEmail: string;
+}
 
 export interface TicketDesignConfig {
   eventTitle: string;
@@ -120,12 +130,14 @@ export interface TicketDesignConfig {
 
 export interface TicketingConfig {
   bookingOpen: boolean;
+  autoIssueEnabled: boolean;
   closedMessage: LocalizedText;
   chapterLabel: LocalizedText;
   headingPrefix: LocalizedText;
   headingItalic: LocalizedText;
   subtitle: LocalizedText;
   ticketPrefix: string;
+  automation: TicketAutomationConfig;
   design: TicketDesignConfig;
 }
 
@@ -166,12 +178,33 @@ export interface TicketBookingRecord {
   utrReference: string;
   status: TicketBookingStatus;
   source: 'public' | 'walk_in';
+  approvedAt?: unknown;
+  approvedBy?: string;
+  approvedByName?: string;
   whatsappSentAt?: unknown;
   whatsappSentBy?: string;
+  whatsappSentByName?: string;
   checkedInAt?: unknown;
   checkedInBy?: string;
   checkedInByName?: string;
   notes?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PublicTicketPassRecord {
+  id: string;
+  ticketId: string;
+  verificationHash: string;
+  fullName: string;
+  maskedPhone: string;
+  tierId: string;
+  tierName: string;
+  entryZone: string;
+  eventNight: string;
+  quantity: number;
+  totalAmount: number;
+  status: TicketBookingStatus;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -690,6 +723,14 @@ export function getDefaultTicketingConfig(): TicketingConfig {
       as: '৫১ সংখ্যক মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনীৰ সাংস্কৃতিক সন্ধিয়াৰ বাবে ডিজিটেল ই-টিকট অনুৰোধ কৰক। নিশ্চিত হোৱা কিউ-আৰ পাছ পোনে পোনে হোৱাটছএপত প্ৰেৰণ কৰা হ’ব।',
     },
     ticketPrefix: 'MARBS-2027',
+    autoIssueEnabled: true,
+    automation: {
+      emailEnabled: false,
+      webhookEnabled: false,
+      webhookUrl: '',
+      webhookProvider: 'generic',
+      replyToEmail: '',
+    },
     design: {
       eventTitle: 'Matia Anchalik Rongali Bihu Sanmilani',
       eventSubtitle: '51ST CULTURAL NIGHT · OFFICIAL E-TICKET',

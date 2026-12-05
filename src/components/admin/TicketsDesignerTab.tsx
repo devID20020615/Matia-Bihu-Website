@@ -7,21 +7,27 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Mail,
   Palette,
   Plus,
   Printer,
   RotateCcw,
   Save,
   Send,
+  ShieldCheck,
   Sparkles,
   Ticket,
   Trash2,
+  Webhook,
+  Zap,
 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
 import {
   CmsTicketTierRecord,
   ContentStatus,
+  TicketAutomationConfig,
   TicketDesignConfig,
+  TicketWebhookProvider,
   getDefaultTicketingConfig,
   makeSafeId,
 } from '../../types/cms';
@@ -31,6 +37,7 @@ import {
   computeTicketHash,
   downloadTicketPng,
   printTicketAsPdf,
+  triggerAutomatedTicketDelivery,
 } from '../../utils/ticketUtils';
 import { MediaPickerModal } from './MediaPickerModal';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -93,8 +100,10 @@ export function TicketsDesignerTab({ onToast }: TicketsDesignerTabProps) {
   const [subTab, setSubTab] = useState<'designer' | 'tiers' | 'section'>('designer');
   const [mediaTarget, setMediaTarget] = useState<'singer' | 'logo' | null>(null);
   const [previewTierId, setPreviewTierId] = useState<string>('');
-  const [previewStatus, setPreviewStatus] = useState<'pending' | 'checked_in'>('pending');
+  const [previewStatus, setPreviewStatus] = useState<'approved' | 'checked_in'>('approved');
   const [exportingSample, setExportingSample] = useState(false);
+  const [testingDelivery, setTestingDelivery] = useState(false);
+  const [testDeliveryFeedback, setTestDeliveryFeedback] = useState<string | null>(null);
 
   // Tier Editor Modal State
   const [editingTier, setEditingTier] = useState<CmsTicketTierRecord | null>(null);
@@ -104,6 +113,7 @@ export function TicketsDesignerTab({ onToast }: TicketsDesignerTabProps) {
 
   const ticketing = workingDraft.ticketing || getDefaultTicketingConfig();
   const design = ticketing.design;
+  const automation = ticketing.automation || getDefaultTicketingConfig().automation;
 
   const updateTicketing = (patch: Partial<typeof ticketing>) => {
     setWorkingDraft((prev) => {
@@ -113,6 +123,23 @@ export function TicketsDesignerTab({ onToast }: TicketsDesignerTabProps) {
         ticketing: {
           ...current,
           ...patch,
+        },
+      };
+    });
+  };
+
+  const updateAutomation = (patch: Partial<TicketAutomationConfig>) => {
+    setWorkingDraft((prev) => {
+      const current = prev.ticketing || getDefaultTicketingConfig();
+      const currentAuto = current.automation || getDefaultTicketingConfig().automation;
+      return {
+        ...prev,
+        ticketing: {
+          ...current,
+          automation: {
+            ...currentAuto,
+            ...patch,
+          },
         },
       };
     });
@@ -306,7 +333,7 @@ export function TicketsDesignerTab({ onToast }: TicketsDesignerTabProps) {
             [
               { id: 'designer', label: 'Live Pass Designer', icon: Palette },
               { id: 'tiers', label: `Ticket Tiers (${allTicketTiers.length})`, icon: Ticket },
-              { id: 'section', label: 'Public Section & Booking Status', icon: Sparkles },
+              { id: 'section', label: 'Delivery & Section Settings', icon: Sparkles },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -329,21 +356,45 @@ export function TicketsDesignerTab({ onToast }: TicketsDesignerTabProps) {
           })}
         </div>
 
-        {/* Quick Booking Open/Closed Status Pill */}
-        <label className="inline-flex items-center gap-2.5 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3.5 py-2 text-xs cursor-pointer">
-          <input
-            type="checkbox"
-            checked={ticketing.bookingOpen}
-            onChange={(e) => updateTicketing({ bookingOpen: e.target.checked })}
-            className="h-4 w-4 accent-emerald-600 cursor-pointer"
-          />
-          <span className="font-medium">
-            Public Booking:{' '}
-            <strong className={ticketing.bookingOpen ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600'}>
-              {ticketing.bookingOpen ? 'OPEN' : 'PAUSED'}
-            </strong>
-          </span>
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Quick Auto-Issue Mode Toggle */}
+          <label className="inline-flex items-center gap-2 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={ticketing.autoIssueEnabled !== false}
+              onChange={(e) => updateTicketing({ autoIssueEnabled: e.target.checked })}
+              className="h-4 w-4 accent-emerald-600 cursor-pointer"
+            />
+            <span className="font-medium">
+              Issuance:{' '}
+              <strong
+                className={
+                  ticketing.autoIssueEnabled !== false
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }
+              >
+                {ticketing.autoIssueEnabled !== false ? 'AUTO-ISSUE' : 'ADMIN APPROVAL'}
+              </strong>
+            </span>
+          </label>
+
+          {/* Quick Booking Open/Closed Status Pill */}
+          <label className="inline-flex items-center gap-2 rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={ticketing.bookingOpen}
+              onChange={(e) => updateTicketing({ bookingOpen: e.target.checked })}
+              className="h-4 w-4 accent-emerald-600 cursor-pointer"
+            />
+            <span className="font-medium">
+              Booking:{' '}
+              <strong className={ticketing.bookingOpen ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600'}>
+                {ticketing.bookingOpen ? 'OPEN' : 'PAUSED'}
+              </strong>
+            </span>
+          </label>
+        </div>
       </div>
 
       {/* SUB-TAB 1: SPLIT-SCREEN LIVE PASS DESIGNER */}
@@ -731,7 +782,7 @@ export function TicketsDesignerTab({ onToast }: TicketsDesignerTabProps) {
                   <button
                     type="button"
                     onClick={() =>
-                      setPreviewStatus((s) => (s === 'pending' ? 'checked_in' : 'pending'))
+                      setPreviewStatus((s) => (s === 'approved' ? 'checked_in' : 'approved'))
                     }
                     className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-2 py-1 text-[10px] font-mono uppercase cursor-pointer"
                     title="Toggle VALID PASS vs CHECKED IN stamp"
@@ -922,97 +973,334 @@ export function TicketsDesignerTab({ onToast }: TicketsDesignerTabProps) {
         </div>
       )}
 
-      {/* SUB-TAB 3: PUBLIC SECTION HEADING & BOOKING STATUS */}
+      {/* SUB-TAB 3: DELIVERY AUTOMATION & PUBLIC SECTION SETTINGS */}
       {subTab === 'section' && (
-        <div className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-5 max-w-3xl">
-          <div>
-            <h2 className="text-sm font-semibold">Public Booking Section Copy & Toggle</h2>
-            <p className="text-xs text-[var(--adm-muted)] mt-0.5">
-              Customize the bilingual heading, subtitle, and closed notice displayed on the homepage #tickets section.
-            </p>
+        <div className="space-y-6 max-w-4xl">
+          {/* Card 1: Instant Auto-Issue vs. Admin Approval Toggle */}
+          <div className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-emerald-500" />
+                  Ticket Issuance Workflow
+                </h2>
+                <p className="text-xs text-[var(--adm-muted)] mt-0.5">
+                  Choose whether attendees receive their scannable e-ticket pass immediately upon booking or wait for committee approval. Remember to click <strong>Publish Live</strong> after changing.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => updateTicketing({ autoIssueEnabled: true })}
+                className={`text-left rounded-xl border p-4 transition-all cursor-pointer ${
+                  ticketing.autoIssueEnabled !== false
+                    ? 'border-emerald-500 bg-emerald-500/10'
+                    : 'border-[var(--adm-border)] bg-[var(--adm-bg)] hover:border-[var(--adm-ink)]/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-emerald-500" />
+                    Auto-Issue Ticket Immediately
+                  </span>
+                  {ticketing.autoIssueEnabled !== false && (
+                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-emerald-600 dark:text-emerald-300">
+                      Active
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[var(--adm-muted)] mt-1.5 leading-relaxed">
+                  As soon as a visitor submits the form, their official pass renders immediately on screen with a <strong>Download E-Ticket (PNG)</strong> button and a <strong>Save Link to My WhatsApp</strong> button linking to <code className="font-mono">/ticket/:id</code>.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateTicketing({ autoIssueEnabled: false })}
+                className={`text-left rounded-xl border p-4 transition-all cursor-pointer ${
+                  ticketing.autoIssueEnabled === false
+                    ? 'border-amber-500 bg-amber-500/10'
+                    : 'border-[var(--adm-border)] bg-[var(--adm-bg)] hover:border-[var(--adm-ink)]/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
+                    Require Admin Approval First
+                  </span>
+                  {ticketing.autoIssueEnabled === false && (
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-600 dark:text-amber-300">
+                      Active
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[var(--adm-muted)] mt-1.5 leading-relaxed">
+                  Bookings arrive as <strong>Pending</strong> (ideal for verifying paid UPI UTR transfers). Clicking <strong>Approve &amp; Send Link</strong> in Ticket Bookings unlocks their pass and opens WhatsApp with their direct <code className="font-mono">/ticket/:id</code> link.
+                </p>
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
-                Chapter Kicker (EN)
-              </label>
-              <input
-                type="text"
-                value={ticketing.chapterLabel.en}
-                onChange={(e) =>
-                  updateTicketing({ chapterLabel: { ...ticketing.chapterLabel, en: e.target.value } })
-                }
-                className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
-                Chapter Kicker (AS)
-              </label>
-              <input
-                type="text"
-                value={ticketing.chapterLabel.as}
-                onChange={(e) =>
-                  updateTicketing({ chapterLabel: { ...ticketing.chapterLabel, as: e.target.value } })
-                }
-                className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
-              />
+          {/* Card 2: Automated Email & WhatsApp API Webhook (/api/send-ticket) */}
+          <div className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold flex items-center gap-2">
+                  <Webhook className="w-4 h-4 text-sky-500" />
+                  Automated Email &amp; WhatsApp API Webhook (<code className="font-mono text-xs">/api/send-ticket</code>)
+                </h2>
+                <p className="text-xs text-[var(--adm-muted)] mt-0.5">
+                  Optional server-side automation triggered whenever a ticket is auto-issued or approved. API keys stay safely in your Vercel / server environment variables—never in the browser.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={testingDelivery}
+                onClick={async () => {
+                  setTestingDelivery(true);
+                  setTestDeliveryFeedback(null);
+                  try {
+                    const res = await triggerAutomatedTicketDelivery({
+                      booking: {
+                        id: sampleTicket.ticketId,
+                        ticketId: sampleTicket.ticketId,
+                        verificationHash: sampleTicket.verificationHash,
+                        fullName: sampleTicket.fullName,
+                        phone: sampleTicket.phone,
+                        email: automation.replyToEmail || 'test@example.com',
+                        village: 'Matia, Goalpara',
+                        tierId: activePreviewTier?.id || 'tier-vip-front-row',
+                        tierName: sampleTicket.tierName,
+                        entryZone: sampleTicket.entryZone,
+                        eventNight: sampleTicket.eventNight,
+                        unitPrice: activePreviewTier?.price ?? 499,
+                        quantity: sampleTicket.quantity,
+                        totalAmount: sampleTicket.totalAmount,
+                        utrReference: '',
+                        status: 'approved',
+                        source: 'walk_in',
+                        whatsappSentAt: null,
+                        whatsappSentBy: '',
+                        checkedInAt: null,
+                        checkedInBy: '',
+                        checkedInByName: '',
+                        notes: 'Test dispatch from CMS',
+                        createdAt: Date.now(),
+                        updatedAt: Date.now(),
+                      },
+                      design,
+                      automation,
+                      eventType: 'test',
+                    });
+                    const summary = [
+                      res.email ? `Email: ${res.email.status}${res.email.message ? ` (${res.email.message})` : ''}` : null,
+                      res.webhook ? `Webhook: ${res.webhook.status}${res.webhook.message ? ` (${res.webhook.message})` : ''}` : null,
+                      res.error ? `Error: ${res.error}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    setTestDeliveryFeedback(summary || (res.ok ? 'Endpoint reachable.' : 'Delivery check returned error.'));
+                    onToast(res.ok ? 'Tested /api/send-ticket endpoint.' : 'Check test response details below.');
+                  } finally {
+                    setTestingDelivery(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {testingDelivery ? 'Testing…' : 'Test /api/send-ticket'}
+              </button>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
-                Heading Prefix (EN)
-              </label>
-              <input
-                type="text"
-                value={ticketing.headingPrefix.en}
-                onChange={(e) =>
-                  updateTicketing({ headingPrefix: { ...ticketing.headingPrefix, en: e.target.value } })
-                }
-                className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
-              />
+            {testDeliveryFeedback && (
+              <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs font-mono text-sky-700 dark:text-sky-300">
+                {testDeliveryFeedback}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Resend Email Box */}
+              <div className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-bg)] p-4 space-y-3">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="text-xs font-semibold flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-emerald-500" />
+                    Automatic Email Confirmation (Resend)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(automation.emailEnabled)}
+                    onChange={(e) => updateAutomation({ emailEnabled: e.target.checked })}
+                    className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                  />
+                </label>
+                <p className="text-[11px] text-[var(--adm-muted)] leading-relaxed">
+                  Emails attendees their direct <code className="font-mono">/ticket/:ticketId</code> pass link whenever they enter an email address.
+                </p>
+                <div>
+                  <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
+                    Committee Reply-To Email (Optional)
+                  </label>
+                  <input
+                    type="email"
+                    value={automation.replyToEmail || ''}
+                    onChange={(e) => updateAutomation({ replyToEmail: e.target.value })}
+                    placeholder="committee@matiabihu.org"
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs outline-none"
+                  />
+                </div>
+                <p className="text-[10px] font-mono text-[var(--adm-muted)]">
+                  Server env vars: RESEND_API_KEY, RESEND_FROM_EMAIL
+                </p>
+              </div>
+
+              {/* WhatsApp API Webhook Box */}
+              <div className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-bg)] p-4 space-y-3">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="text-xs font-semibold flex items-center gap-1.5">
+                    <Webhook className="w-3.5 h-3.5 text-sky-500" />
+                    WhatsApp Business / Automation Webhook
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(automation.webhookEnabled)}
+                    onChange={(e) => updateAutomation({ webhookEnabled: e.target.checked })}
+                    className="h-4 w-4 accent-sky-600 cursor-pointer"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
+                      Provider Payload Format
+                    </label>
+                    <select
+                      value={automation.webhookProvider || 'generic'}
+                      onChange={(e) =>
+                        updateAutomation({ webhookProvider: e.target.value as TicketWebhookProvider })
+                      }
+                      className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs outline-none"
+                    >
+                      <option value="generic">Generic HTTPS Webhook (Make / Zapier / n8n)</option>
+                      <option value="wati">Wati WhatsApp API</option>
+                      <option value="interakt">Interakt WhatsApp API</option>
+                      <option value="aisensy">AiSensy Campaign API</option>
+                      <option value="meta_cloud">Meta WhatsApp Cloud API</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
+                      Webhook Endpoint URL (HTTPS only)
+                    </label>
+                    <input
+                      type="url"
+                      value={automation.webhookUrl || ''}
+                      onChange={(e) => updateAutomation({ webhookUrl: e.target.value.trim() })}
+                      placeholder="https://api.example.com/v1/whatsapp-webhook"
+                      className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs font-mono outline-none"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] font-mono text-[var(--adm-muted)]">
+                  Server env vars: TICKET_WEBHOOK_URL, WHATSAPP_API_TOKEN, TICKET_WEBHOOK_SECRET
+                </p>
+              </div>
             </div>
+          </div>
+
+          {/* Card 3: Public Booking Section Copy */}
+          <div className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-5">
             <div>
-              <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
-                Heading Italic Accent (EN)
-              </label>
-              <input
-                type="text"
-                value={ticketing.headingItalic.en}
-                onChange={(e) =>
-                  updateTicketing({ headingItalic: { ...ticketing.headingItalic, en: e.target.value } })
-                }
-                className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
-              />
+              <h2 className="text-sm font-semibold">Public Booking Section Copy &amp; Closed Notice</h2>
+              <p className="text-xs text-[var(--adm-muted)] mt-0.5">
+                Customize the bilingual heading, subtitle, and paused notice displayed on the homepage #tickets section.
+              </p>
             </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
-                Section Subtitle (EN)
-              </label>
-              <textarea
-                rows={2}
-                value={ticketing.subtitle.en}
-                onChange={(e) =>
-                  updateTicketing({ subtitle: { ...ticketing.subtitle, en: e.target.value } })
-                }
-                className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
-              />
-            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
+                  Chapter Kicker (EN)
+                </label>
+                <input
+                  type="text"
+                  value={ticketing.chapterLabel.en}
+                  onChange={(e) =>
+                    updateTicketing({ chapterLabel: { ...ticketing.chapterLabel, en: e.target.value } })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
+                  Chapter Kicker (AS)
+                </label>
+                <input
+                  type="text"
+                  value={ticketing.chapterLabel.as}
+                  onChange={(e) =>
+                    updateTicketing({ chapterLabel: { ...ticketing.chapterLabel, as: e.target.value } })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
-                Message Shown When Booking Is Paused (EN)
-              </label>
-              <textarea
-                rows={2}
-                value={ticketing.closedMessage.en}
-                onChange={(e) =>
-                  updateTicketing({ closedMessage: { ...ticketing.closedMessage, en: e.target.value } })
-                }
-                className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
-              />
+              <div>
+                <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
+                  Heading Prefix (EN)
+                </label>
+                <input
+                  type="text"
+                  value={ticketing.headingPrefix.en}
+                  onChange={(e) =>
+                    updateTicketing({ headingPrefix: { ...ticketing.headingPrefix, en: e.target.value } })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
+                  Heading Italic Accent (EN)
+                </label>
+                <input
+                  type="text"
+                  value={ticketing.headingItalic.en}
+                  onChange={(e) =>
+                    updateTicketing({ headingItalic: { ...ticketing.headingItalic, en: e.target.value } })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
+                  Section Subtitle (EN)
+                </label>
+                <textarea
+                  rows={2}
+                  value={ticketing.subtitle.en}
+                  onChange={(e) =>
+                    updateTicketing({ subtitle: { ...ticketing.subtitle, en: e.target.value } })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-medium text-[var(--adm-muted)] mb-1">
+                  Message Shown When Booking Is Paused (EN)
+                </label>
+                <textarea
+                  rows={2}
+                  value={ticketing.closedMessage.en}
+                  onChange={(e) =>
+                    updateTicketing({ closedMessage: { ...ticketing.closedMessage, en: e.target.value } })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </div>
             </div>
           </div>
         </div>

@@ -70,8 +70,21 @@ export function DigitalTicketPass({ ticket, design, className = '' }: DigitalTic
 
   const isCheckedIn = ticket.status === 'checked_in';
   const isCancelled = ticket.status === 'cancelled';
-  const stampLabel = isCancelled ? 'CANCELLED' : isCheckedIn ? 'CHECKED IN' : 'VALID PASS';
-  const stampColor = isCancelled ? '#ef4444' : isCheckedIn ? '#10b981' : design.accentColor || '#d3a347';
+  const isPending = ticket.status === 'pending';
+  const stampLabel = isCancelled
+    ? 'CANCELLED'
+    : isCheckedIn
+      ? 'CHECKED IN'
+      : isPending
+        ? 'PENDING'
+        : 'VALID PASS';
+  const stampColor = isCancelled
+    ? '#ef4444'
+    : isCheckedIn
+      ? '#10b981'
+      : isPending
+        ? '#f59e0b'
+        : design.accentColor || '#d3a347';
 
   const bgFrom = design.bgFrom || '#170d0b';
   const bgTo = design.bgTo || '#2c1310';

@@ -17,6 +17,7 @@ import { CommitteeSection } from './components/CommitteeSection';
 import { FaqSection } from './components/FaqSection';
 import { FooterSection } from './components/FooterSection';
 import { UpiDonationModal } from './components/UpiDonationModal';
+import { PublicTicketPassPage } from './components/PublicTicketPassPage';
 import { AdminShell } from './components/admin/AdminShell';
 import {
   sanitizePublicArtistsForDisplay,
@@ -425,6 +426,19 @@ function isAdminOrAuthRoute(loc: Pick<Location, 'pathname' | 'search' | 'hash'>)
   return false;
 }
 
+function extractTicketIdFromLocation(loc: Pick<Location, 'pathname' | 'hash'>): string | null {
+  const pathMatch = (loc.pathname || '').match(/^\/ticket\/([A-Za-z0-9_-]{4,48})\/?$/i);
+  if (pathMatch && pathMatch[1]) {
+    return decodeURIComponent(pathMatch[1]).toUpperCase();
+  }
+  const cleanHash = (loc.hash || '').split('?')[0].replace(/^#/, '');
+  const hashMatch = cleanHash.match(/^\/?ticket\/([A-Za-z0-9_-]{4,48})\/?$/i);
+  if (hashMatch && hashMatch[1]) {
+    return decodeURIComponent(hashMatch[1]).toUpperCase();
+  }
+  return null;
+}
+
 function AppRouter() {
   const {
     publishedSite,
@@ -447,11 +461,15 @@ function AppRouter() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
     typeof window !== 'undefined' ? isAdminOrAuthRoute(window.location) : false
   );
+  const [activeTicketId, setActiveTicketId] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? extractTicketIdFromLocation(window.location) : null
+  );
   const [heroPhotoReady, setHeroPhotoReady] = useState(false);
 
   useEffect(() => {
     const syncRoute = () => {
       setIsAdminRoute(isAdminOrAuthRoute(window.location));
+      setActiveTicketId(extractTicketIdFromLocation(window.location));
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -502,8 +520,19 @@ function AppRouter() {
       window.history.pushState({}, '', path);
     }
     setIsAdminRoute(isAdminOrAuthRoute(window.location));
+    setActiveTicketId(extractTicketIdFromLocation(window.location));
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
+
+  if (activeTicketId) {
+    return (
+      <PublicTicketPassPage
+        ticketId={activeTicketId}
+        site={publishedSite}
+        onBackToSite={() => navigateTo('/')}
+      />
+    );
+  }
 
   if (isAdminRoute) {
     // Draft preview shows all non-archived visible items + live workingDraft

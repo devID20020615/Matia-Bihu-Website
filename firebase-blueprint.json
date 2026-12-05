@@ -242,10 +242,14 @@
         "quantity": { "type": "number" },
         "totalAmount": { "type": "number" },
         "utrReference": { "type": "string", "maxLength": 80 },
-        "status": { "type": "string", "enum": ["pending", "sent", "checked_in", "cancelled"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "sent", "checked_in", "cancelled"] },
         "source": { "type": "string", "enum": ["public", "walk_in"] },
+        "approvedAt": { "type": "string", "format": "date-time" },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 120 },
         "whatsappSentAt": { "type": "string", "format": "date-time" },
         "whatsappSentBy": { "type": "string", "maxLength": 128 },
+        "whatsappSentByName": { "type": "string", "maxLength": 120 },
         "checkedInAt": { "type": "string", "format": "date-time" },
         "checkedInBy": { "type": "string", "maxLength": 128 },
         "checkedInByName": { "type": "string", "maxLength": 120 },
@@ -254,6 +258,27 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ticketId", "verificationHash", "fullName", "phone", "tierId", "tierName", "unitPrice", "quantity", "totalAmount", "status", "source", "createdAt", "updatedAt"]
+    },
+    "PublicTicketPass": {
+      "title": "PublicTicketPass",
+      "description": "PII-minimized shareable pass projection keyed by unique Ticket ID for the public /ticket/:ticketId digital pass page (single-doc get only; listing forbidden).",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "maxLength": 40 },
+        "verificationHash": { "type": "string", "maxLength": 32 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "maskedPhone": { "type": "string", "maxLength": 32 },
+        "tierId": { "type": "string", "maxLength": 80 },
+        "tierName": { "type": "string", "maxLength": 120 },
+        "entryZone": { "type": "string", "maxLength": 80 },
+        "eventNight": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "sent", "checked_in", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "verificationHash", "fullName", "maskedPhone", "tierId", "tierName", "entryZone", "eventNight", "quantity", "totalAmount", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -308,6 +333,10 @@
     "/ticket_bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/TicketBooking" },
       "description": "PII-isolated attendee pass bookings (public create-only; staff read/manage/check-in)."
+    },
+    "/public_passes/{passId}": {
+      "schema": { "$ref": "#/entities/PublicTicketPass" },
+      "description": "PII-minimized shareable pass lookup for /ticket/:ticketId (single-doc get only; no listing)."
     }
   }
 }

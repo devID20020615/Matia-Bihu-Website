@@ -35,11 +35,14 @@ import {
 } from '../firebase';
 import { sanitizeSafeHref, sanitizeSafeMediaUrl } from '../utils/locationSanitizer';
 import {
+  AutomatedDeliveryResult,
   computeTicketHash,
   generateUniqueTicketId,
   isValidIndianMobile,
+  maskIndianPhone,
   normalizeIndianPhone,
   parseTicketQrPayload,
+  triggerAutomatedTicketDelivery,
 } from '../utils/ticketUtils';
 import {
   ActivityChangeDiff,
@@ -180,6 +183,7 @@ export interface CmsContextValue {
   seedDefaultTicketTiers: () => Promise<void>;
   submitPublicTicketBooking: (input: PublicTicketBookingInput) => Promise<TicketBookingRecord>;
   issueWalkInTicket: (input: WalkInTicketInput) => Promise<TicketBookingRecord>;
+  approveTicketBooking: (booking: TicketBookingRecord) => Promise<AutomatedDeliveryResult>;
   markBookingWhatsappSent: (booking: TicketBookingRecord) => Promise<void>;
   updateTicketBookingStatus: (booking: TicketBookingRecord, status: TicketBookingStatus, notes?: string) => Promise<void>;
   checkInTicketBooking: (booking: TicketBookingRecord) => Promise<void>;
@@ -440,6 +444,14 @@ function mergeSiteStateWithDefaults(raw: Partial<SiteStateData> | null | undefin
   const mergedTicketing = {
     ...defTicketing,
     ...(rawTicketing || {}),
+    autoIssueEnabled:
+      typeof rawTicketing?.autoIssueEnabled === 'boolean'
+        ? rawTicketing.autoIssueEnabled
+        : defTicketing.autoIssueEnabled,
+    automation: {
+      ...defTicketing.automation,
+      ...(rawTicketing?.automation || {}),
+    },
     closedMessage: rawTicketing?.closedMessage || defTicketing.closedMessage,
     chapterLabel: rawTicketing?.chapterLabel || defTicketing.chapterLabel,
     headingPrefix: rawTicketing?.headingPrefix || defTicketing.headingPrefix,
@@ -2596,6 +2608,54 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     }
   }, [user, canPublish, logActivity]);
 
+  const syncPublicPassDoc = useCallback(
+    async (
+      booking: {
+        ticketId: string;
+        verificationHash: string;
+        fullName: string;
+        phone: string;
+        tierId: string;
+        tierName: string;
+        entryZone: string;
+        eventNight: string;
+        quantity: number;
+        totalAmount: number;
+      },
+      nextStatus: TicketBookingStatus
+    ) => {
+      try {
+        const passRef = doc(db, 'public_passes', booking.ticketId);
+        const existingSnap = await getDoc(passRef);
+        if (existingSnap.exists()) {
+          await updateDoc(passRef, {
+            status: nextStatus,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(passRef, {
+            ticketId: booking.ticketId,
+            verificationHash: booking.verificationHash,
+            fullName: booking.fullName.slice(0, 120),
+            maskedPhone: maskIndianPhone(booking.phone),
+            tierId: booking.tierId.slice(0, 80),
+            tierName: booking.tierName.slice(0, 120),
+            entryZone: (booking.entryZone || 'Main Ground').slice(0, 80),
+            eventNight: (booking.eventNight || '').slice(0, 120),
+            quantity: booking.quantity,
+            totalAmount: booking.totalAmount,
+            status: nextStatus,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        console.warn('Public pass sync skipped:', err);
+      }
+    },
+    []
+  );
+
   const submitPublicTicketBooking = useCallback(
     async (input: PublicTicketBookingInput): Promise<TicketBookingRecord> => {
       const cleanName = input.fullName.trim().slice(0, 120);
@@ -2615,7 +2675,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
-      const prefix = (rawPublishedSite?.ticketing?.ticketPrefix || 'MARBS-2027').trim();
+      const ticketingCfg = rawPublishedSite?.ticketing || getDefaultTicketingConfig();
+      const prefix = (ticketingCfg.ticketPrefix || 'MARBS-2027').trim();
+      const autoIssue = ticketingCfg.autoIssueEnabled !== false;
+      const initialStatus: TicketBookingStatus = autoIssue ? 'approved' : 'pending';
       const ticketId = generateUniqueTicketId(prefix);
       const verificationHash = computeTicketHash(ticketId, cleanPhone, input.tier.id);
       const unitPrice = Math.max(0, Math.round(Number(input.tier.price) || 0));
@@ -2636,7 +2699,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         quantity: qty,
         totalAmount,
         utrReference: (input.utrReference || '').trim().slice(0, 80),
-        status: 'pending' as TicketBookingStatus,
+        status: initialStatus,
         source: 'public' as const,
         whatsappSentAt: null,
         whatsappSentBy: '',
@@ -2648,6 +2711,22 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         updatedAt: serverTimestamp(),
       };
 
+      const publicPassPayload = {
+        ticketId,
+        verificationHash,
+        fullName: cleanName,
+        maskedPhone: maskIndianPhone(cleanPhone),
+        tierId: bookingPayload.tierId,
+        tierName: bookingPayload.tierName,
+        entryZone: bookingPayload.entryZone,
+        eventNight: bookingPayload.eventNight,
+        quantity: qty,
+        totalAmount,
+        status: initialStatus,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
       const tierExistsInFirestore = Boolean(
         rawPublishedTicketTiers && rawPublishedTicketTiers.some((t) => t.id === input.tier.id)
       );
@@ -2655,6 +2734,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       try {
         const batch = writeBatch(db);
         batch.set(doc(db, 'ticket_bookings', ticketId), bookingPayload);
+        batch.set(doc(db, 'public_passes', ticketId), publicPassPayload);
         if (tierExistsInFirestore) {
           batch.update(doc(db, 'cms_ticket_tiers', input.tier.id), {
             bookedCount: increment(qty),
@@ -2662,17 +2742,28 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         }
         await batch.commit();
 
-        return {
+        const createdRecord: TicketBookingRecord = {
           id: ticketId,
           ...bookingPayload,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         };
+
+        if (autoIssue) {
+          void triggerAutomatedTicketDelivery({
+            booking: createdRecord,
+            design: ticketingCfg.design,
+            automation: ticketingCfg.automation,
+            eventType: 'issued',
+          });
+        }
+
+        return createdRecord;
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `ticket_bookings/${ticketId}`);
       }
     },
-    [rawPublishedSite?.ticketing?.ticketPrefix, rawPublishedTicketTiers]
+    [rawPublishedSite?.ticketing, rawPublishedTicketTiers]
   );
 
   const issueWalkInTicket = useCallback(
@@ -2686,13 +2777,14 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       }
 
       const qty = Math.max(1, Math.min(10, Math.round(Number(input.quantity) || 1)));
-      const prefix = (workingDraft.ticketing?.ticketPrefix || 'MARBS-2027').trim();
+      const ticketingCfg = workingDraft.ticketing || getDefaultTicketingConfig();
+      const prefix = (ticketingCfg.ticketPrefix || 'MARBS-2027').trim();
       const ticketId = generateUniqueTicketId(prefix);
       const verificationHash = computeTicketHash(ticketId, cleanPhone, input.tier.id);
       const unitPrice = Math.max(0, Math.round(Number(input.tier.price) || 0));
       const totalAmount = unitPrice * qty;
       const actorName = (staffProfile?.displayName || user.displayName || user.email || 'Staff').slice(0, 120);
-      const status: TicketBookingStatus = input.markCheckedIn ? 'checked_in' : 'pending';
+      const status: TicketBookingStatus = input.markCheckedIn ? 'checked_in' : 'approved';
 
       const bookingPayload = {
         ticketId,
@@ -2711,12 +2803,32 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         utrReference: (input.utrReference || '').trim().slice(0, 80),
         status,
         source: 'walk_in' as const,
+        approvedAt: serverTimestamp(),
+        approvedBy: user.uid,
+        approvedByName: actorName,
         whatsappSentAt: null,
         whatsappSentBy: '',
+        whatsappSentByName: '',
         checkedInAt: input.markCheckedIn ? serverTimestamp() : null,
         checkedInBy: input.markCheckedIn ? user.uid : '',
         checkedInByName: input.markCheckedIn ? actorName : '',
         notes: (input.notes || '').trim().slice(0, 300),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      const publicPassPayload = {
+        ticketId,
+        verificationHash,
+        fullName: cleanName,
+        maskedPhone: maskIndianPhone(cleanPhone),
+        tierId: bookingPayload.tierId,
+        tierName: bookingPayload.tierName,
+        entryZone: bookingPayload.entryZone,
+        eventNight: bookingPayload.eventNight,
+        quantity: qty,
+        totalAmount,
+        status,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -2726,6 +2838,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       try {
         const batch = writeBatch(db);
         batch.set(doc(db, 'ticket_bookings', ticketId), bookingPayload);
+        batch.set(doc(db, 'public_passes', ticketId), publicPassPayload);
         if (tierExistsInFirestore && input.tier.bookedCount + qty <= input.tier.capacity) {
           batch.update(doc(db, 'cms_ticket_tiers', input.tier.id), {
             bookedCount: increment(qty),
@@ -2739,17 +2852,67 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           `Issued ${qty}x ${input.tier.name.en} walk-in pass`
         );
 
-        return {
+        const createdRecord: TicketBookingRecord = {
           id: ticketId,
           ...bookingPayload,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         };
+
+        void triggerAutomatedTicketDelivery({
+          booking: createdRecord,
+          design: ticketingCfg.design,
+          automation: ticketingCfg.automation,
+          eventType: 'issued',
+        });
+
+        return createdRecord;
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `ticket_bookings/${ticketId}`);
       }
     },
-    [user, isAuthorizedStaff, workingDraft.ticketing?.ticketPrefix, staffProfile?.displayName, allTicketTiers, logActivity]
+    [user, isAuthorizedStaff, workingDraft.ticketing, staffProfile?.displayName, allTicketTiers, logActivity]
+  );
+
+  const approveTicketBooking = useCallback(
+    async (booking: TicketBookingRecord): Promise<AutomatedDeliveryResult> => {
+      if (!user || !isAuthorizedStaff) throw new Error('Staff authentication required');
+      const nextStatus: TicketBookingStatus =
+        booking.status === 'checked_in' ? 'checked_in' : 'approved';
+      const actorName = (staffProfile?.displayName || user.displayName || user.email || 'Staff').slice(0, 120);
+      try {
+        await updateDoc(doc(db, 'ticket_bookings', booking.id), {
+          status: nextStatus,
+          approvedAt: serverTimestamp(),
+          approvedBy: user.uid,
+          approvedByName: actorName,
+          updatedAt: serverTimestamp(),
+        });
+        await syncPublicPassDoc(booking, nextStatus);
+        await logActivity(
+          'approve_ticket',
+          'tickets',
+          `${booking.ticketId} · ${booking.fullName}`,
+          `Approved digital pass (${booking.quantity}x ${booking.tierName})`
+        );
+
+        const ticketingCfg = workingDraft.ticketing || rawPublishedSite?.ticketing || getDefaultTicketingConfig();
+        return await triggerAutomatedTicketDelivery({
+          booking: {
+            ...booking,
+            status: nextStatus,
+            approvedBy: user.uid,
+            approvedByName: actorName,
+          },
+          design: ticketingCfg.design,
+          automation: ticketingCfg.automation,
+          eventType: 'approved',
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `ticket_bookings/${booking.id}`);
+      }
+    },
+    [user, isAuthorizedStaff, staffProfile?.displayName, syncPublicPassDoc, logActivity, workingDraft.ticketing, rawPublishedSite?.ticketing]
   );
 
   const markBookingWhatsappSent = useCallback(
@@ -2757,24 +2920,27 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       if (!user || !isAuthorizedStaff) throw new Error('Staff authentication required');
       const nextStatus: TicketBookingStatus =
         booking.status === 'checked_in' ? 'checked_in' : 'sent';
+      const actorName = (staffProfile?.displayName || user.displayName || user.email || 'Staff').slice(0, 120);
       try {
         await updateDoc(doc(db, 'ticket_bookings', booking.id), {
           status: nextStatus,
           whatsappSentAt: serverTimestamp(),
           whatsappSentBy: user.uid,
+          whatsappSentByName: actorName,
           updatedAt: serverTimestamp(),
         });
+        await syncPublicPassDoc(booking, nextStatus);
         await logActivity(
           'send_whatsapp_ticket',
           'tickets',
           `${booking.ticketId} · ${booking.fullName}`,
-          `Marked digital pass sent via WhatsApp (+91 ${booking.phone})`
+          `Shared digital pass link via WhatsApp (+91 ${booking.phone})`
         );
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `ticket_bookings/${booking.id}`);
       }
     },
-    [user, isAuthorizedStaff, logActivity]
+    [user, isAuthorizedStaff, staffProfile?.displayName, syncPublicPassDoc, logActivity]
   );
 
   const updateTicketBookingStatus = useCallback(
@@ -2794,6 +2960,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           patch.checkedInByName = '';
         }
         await updateDoc(doc(db, 'ticket_bookings', booking.id), patch);
+        await syncPublicPassDoc(booking, status);
         await logActivity(
           'update_ticket_status',
           'tickets',
@@ -2804,7 +2971,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `ticket_bookings/${booking.id}`);
       }
     },
-    [user, isAuthorizedStaff, logActivity]
+    [user, isAuthorizedStaff, syncPublicPassDoc, logActivity]
   );
 
   const checkInTicketBooking = useCallback(
@@ -2819,6 +2986,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           checkedInByName: actorName,
           updatedAt: serverTimestamp(),
         });
+        await syncPublicPassDoc(booking, 'checked_in');
         await logActivity(
           'gate_checkin',
           'gate_scanner',
@@ -2829,7 +2997,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `ticket_bookings/${booking.id}`);
       }
     },
-    [user, isAuthorizedStaff, staffProfile?.displayName, logActivity]
+    [user, isAuthorizedStaff, staffProfile?.displayName, syncPublicPassDoc, logActivity]
   );
 
   const deleteTicketBooking = useCallback(
@@ -2837,6 +3005,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       if (!user || !canPublish) throw new Error('Delete requires Admin role');
       try {
         await deleteDoc(doc(db, 'ticket_bookings', booking.id));
+        await deleteDoc(doc(db, 'public_passes', booking.ticketId)).catch(() => {});
         await logActivity(
           'delete_ticket',
           'tickets',
@@ -3004,6 +3173,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       seedDefaultTicketTiers,
       submitPublicTicketBooking,
       issueWalkInTicket,
+      approveTicketBooking,
       markBookingWhatsappSent,
       updateTicketBookingStatus,
       checkInTicketBooking,
@@ -3087,6 +3257,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       seedDefaultTicketTiers,
       submitPublicTicketBooking,
       issueWalkInTicket,
+      approveTicketBooking,
       markBookingWhatsappSent,
       updateTicketBookingStatus,
       checkInTicketBooking,

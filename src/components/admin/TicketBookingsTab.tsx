@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
   ClipboardCopy,
   Download,
+  ExternalLink,
   Eye,
+  Link2,
   MessageCircle,
   Plus,
   Printer,
@@ -26,6 +29,7 @@ import {
   downloadTicketPng,
   formatIndianPhone,
   formatTimestampReadable,
+  getPublicTicketUrl,
   isValidIndianMobile,
   normalizeIndianPhone,
   printTicketAsPdf,
@@ -41,11 +45,15 @@ const STATUS_BADGE: Record<
   { label: string; className: string }
 > = {
   pending: {
-    label: 'Pending WhatsApp',
+    label: 'Pending Approval',
     className: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
   },
+  approved: {
+    label: 'Approved / Active',
+    className: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30',
+  },
   sent: {
-    label: 'Sent on WhatsApp',
+    label: 'WA Link Sent',
     className: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
   },
   checked_in: {
@@ -65,13 +73,56 @@ export function TicketBookingsTab({ onToast }: TicketBookingsTabProps) {
     publishedSite,
     allTicketTiers,
     publishedTicketTiers,
+    adminUsers,
+    activityLogs,
     canPublish,
     issueWalkInTicket,
+    approveTicketBooking,
     markBookingWhatsappSent,
     updateTicketBookingStatus,
     checkInTicketBooking,
     deleteTicketBooking,
   } = useCms();
+
+  const staffNameByUid = useMemo(() => {
+    const map = new Map<string, string>();
+    adminUsers.forEach((u) => {
+      const label = (u.displayName || u.email || '').trim();
+      if (u.uid && label) map.set(u.uid, label);
+    });
+    return map;
+  }, [adminUsers]);
+
+  const logActorByTicket = useMemo(() => {
+    const approved = new Map<string, string>();
+    const checkedIn = new Map<string, string>();
+    const sent = new Map<string, string>();
+    activityLogs.forEach((log) => {
+      const ticketPrefix = (log.targetTitle || '').split('·')[0].trim().toUpperCase();
+      const actor = (log.actorName || log.actorEmail || '').trim();
+      if (!ticketPrefix || !actor) return;
+      if ((log.action === 'approve_ticket' || log.action === 'issue_walkin_ticket') && !approved.has(ticketPrefix)) {
+        approved.set(ticketPrefix, actor);
+      }
+      if (log.action === 'gate_checkin' && !checkedIn.has(ticketPrefix)) {
+        checkedIn.set(ticketPrefix, actor);
+      }
+      if (log.action === 'send_whatsapp_ticket' && !sent.has(ticketPrefix)) {
+        sent.set(ticketPrefix, actor);
+      }
+    });
+    return { approved, checkedIn, sent };
+  }, [activityLogs]);
+
+  const resolveStaffName = (explicitName?: string, uid?: string, fallbackMap?: Map<string, string>, ticketId?: string): string => {
+    if (explicitName && explicitName.trim()) return explicitName.trim();
+    if (uid && staffNameByUid.has(uid)) return staffNameByUid.get(uid) || '';
+    if (fallbackMap && ticketId) {
+      const key = ticketId.trim().toUpperCase();
+      if (fallbackMap.has(key)) return fallbackMap.get(key) || '';
+    }
+    return '';
+  };
 
   const design =
     workingDraft.ticketing?.design ||
@@ -104,7 +155,7 @@ export function TicketBookingsTab({ onToast }: TicketBookingsTabProps) {
       totalBookings: ticketBookings.length,
       totalPasses: active.reduce((sum, b) => sum + (b.quantity || 1), 0),
       pending: ticketBookings.filter((b) => b.status === 'pending').length,
-      sent: ticketBookings.filter((b) => b.status === 'sent').length,
+      approved: ticketBookings.filter((b) => b.status === 'approved' || b.status === 'sent').length,
       checkedIn: ticketBookings.filter((b) => b.status === 'checked_in').length,
       revenue: active.reduce((sum, b) => sum + (b.totalAmount || 0), 0),
     };
@@ -150,32 +201,71 @@ export function TicketBookingsTab({ onToast }: TicketBookingsTabProps) {
     }
   };
 
+  const openWhatsappAnchor = (booking: TicketBookingRecord) => {
+    const waUrl = buildWhatsappSendUrl(booking, design);
+    const link = document.createElement('a');
+    link.href = waUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleCopyPassLink = async (booking: TicketBookingRecord) => {
+    const passUrl = getPublicTicketUrl(booking.ticketId);
+    try {
+      await navigator.clipboard.writeText(passUrl);
+    } catch {
+      const temp = document.createElement('input');
+      temp.value = passUrl;
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand('copy');
+      document.body.removeChild(temp);
+    }
+    onToast(`Copied pass link for ${booking.ticketId}!`);
+  };
+
+  const handleApproveAndSendWhatsApp = async (booking: TicketBookingRecord) => {
+    setBusyId(booking.id);
+    try {
+      const autoRes = await approveTicketBooking(booking);
+      openWhatsappAnchor({ ...booking, status: 'approved' });
+      await markBookingWhatsappSent({ ...booking, status: 'approved' });
+      const emailSent = autoRes.email?.status === 'sent';
+      onToast(
+        emailSent
+          ? `Approved ${booking.ticketId}, emailed pass link, and opened WhatsApp for ${booking.fullName}!`
+          : `Approved ${booking.ticketId} & opened WhatsApp with direct pass link for ${booking.fullName}!`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not approve ticket.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleApproveOnly = async (booking: TicketBookingRecord) => {
+    setBusyId(booking.id);
+    try {
+      await approveTicketBooking(booking);
+      onToast(`Approved ${booking.ticketId} — public pass link is now live!`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not approve ticket.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleSendWhatsApp = async (booking: TicketBookingRecord) => {
     setBusyId(booking.id);
     try {
-      // 1. Download personalized PNG pass + copy PNG to clipboard so staff can paste/attach instantly in WhatsApp
-      await downloadTicketPng(booking, design);
-      const copied = await copyTicketPngToClipboard(booking, design);
-
-      // 2. Open wa.me/91<phone>?text=<encoded_message> via an anchor click (safe in iframes)
-      const waUrl = buildWhatsappSendUrl(booking, design);
-      const link = document.createElement('a');
-      link.href = waUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      // 3. Mark booking as Sent on WhatsApp in Firestore
+      openWhatsappAnchor(booking);
       await markBookingWhatsappSent(booking);
-      onToast(
-        copied
-          ? `PNG downloaded & copied to clipboard! Paste (Ctrl+V) in WhatsApp for ${booking.fullName}.`
-          : `PNG pass downloaded & WhatsApp chat opened for ${booking.fullName}.`
-      );
+      onToast(`Opened WhatsApp with direct /ticket/${booking.ticketId} pass link for ${booking.fullName}.`);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Could not send WhatsApp ticket.');
+      onToast(err instanceof Error ? err.message : 'Could not open WhatsApp pass link.');
     } finally {
       setBusyId(null);
     }
@@ -251,8 +341,8 @@ export function TicketBookingsTab({ onToast }: TicketBookingsTabProps) {
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {[
           { label: 'Total Passes', value: stats.totalPasses.toLocaleString('en-IN'), sub: `${stats.totalBookings} requests` },
-          { label: 'Pending WhatsApp', value: String(stats.pending), sub: 'Needs dispatch', accent: 'text-amber-600 dark:text-amber-400' },
-          { label: 'Sent on WhatsApp', value: String(stats.sent), sub: 'Ready for gate', accent: 'text-sky-600 dark:text-sky-400' },
+          { label: 'Pending Approval', value: String(stats.pending), sub: 'Awaiting review', accent: 'text-amber-600 dark:text-amber-400' },
+          { label: 'Approved / Active', value: String(stats.approved), sub: 'Live QR pass links', accent: 'text-sky-600 dark:text-sky-400' },
           { label: 'Checked-In', value: String(stats.checkedIn), sub: 'Verified at entry', accent: 'text-emerald-600 dark:text-emerald-400' },
           { label: 'Pass Value', value: `₹${stats.revenue.toLocaleString('en-IN')}`, sub: 'Active bookings' },
         ].map((kpi) => (
@@ -288,8 +378,9 @@ export function TicketBookingsTab({ onToast }: TicketBookingsTabProps) {
           {(
             [
               { id: 'all', label: 'All' },
-              { id: 'pending', label: 'Pending WhatsApp' },
-              { id: 'sent', label: 'Sent' },
+              { id: 'pending', label: 'Pending' },
+              { id: 'approved', label: 'Approved' },
+              { id: 'sent', label: 'WA Sent' },
               { id: 'checked_in', label: 'Checked-In' },
               { id: 'cancelled', label: 'Cancelled' },
             ] as const
@@ -379,38 +470,172 @@ export function TicketBookingsTab({ onToast }: TicketBookingsTabProps) {
                       </td>
 
                       <td className="py-3.5 px-4 align-top">
-                        <span
-                          className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
-                        {b.status === 'checked_in' && Boolean(b.checkedInAt) && (
-                          <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1">
-                            In: {formatTimestampReadable(b.checkedInAt)}
-                          </p>
-                        )}
-                        {b.status === 'sent' && Boolean(b.whatsappSentAt) && (
-                          <p className="text-[10px] text-[var(--adm-muted)] mt-1">
-                            Sent: {formatTimestampReadable(b.whatsappSentAt)}
-                          </p>
-                        )}
+                        {(() => {
+                          const checkedInActor = resolveStaffName(
+                            b.checkedInByName,
+                            b.checkedInBy,
+                            logActorByTicket.checkedIn,
+                            b.ticketId
+                          );
+                          const approvedActor = resolveStaffName(
+                            b.approvedByName,
+                            b.approvedBy,
+                            logActorByTicket.approved,
+                            b.ticketId
+                          );
+                          const sentActor = resolveStaffName(
+                            b.whatsappSentByName,
+                            b.whatsappSentBy,
+                            logActorByTicket.sent,
+                            b.ticketId
+                          );
+
+                          return (
+                            <>
+                              <span
+                                className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${badge.className}`}
+                              >
+                                {badge.label}
+                              </span>
+
+                              {b.status === 'checked_in' && (
+                                <div className="mt-1 space-y-0.5">
+                                  {Boolean(b.checkedInAt) && (
+                                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                                      In: {formatTimestampReadable(b.checkedInAt)}
+                                    </p>
+                                  )}
+                                  {checkedInActor && (
+                                    <p className="text-[10px] text-[var(--adm-muted)]">
+                                      Checked in by:{' '}
+                                      <span className="font-medium text-[var(--adm-ink)]">
+                                        {checkedInActor}
+                                      </span>
+                                    </p>
+                                  )}
+                                  {approvedActor && (
+                                    <p className="text-[10px] text-[var(--adm-muted)]">
+                                      Approved by:{' '}
+                                      <span className="font-medium text-[var(--adm-ink)]">
+                                        {approvedActor}
+                                      </span>
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+
+                              {b.status === 'approved' && (
+                                <div className="mt-1 space-y-0.5">
+                                  {Boolean(b.approvedAt) && (
+                                    <p className="text-[10px] text-[var(--adm-muted)]">
+                                      {formatTimestampReadable(b.approvedAt)}
+                                    </p>
+                                  )}
+                                  <p className="text-[10px] text-[var(--adm-muted)]">
+                                    {approvedActor ? (
+                                      <>
+                                        Approved by:{' '}
+                                        <span className="font-medium text-[var(--adm-ink)]">
+                                          {approvedActor}
+                                        </span>
+                                      </>
+                                    ) : (
+                                      'Auto-issued'
+                                    )}
+                                  </p>
+                                </div>
+                              )}
+
+                              {b.status === 'sent' && (
+                                <div className="mt-1 space-y-0.5">
+                                  {Boolean(b.whatsappSentAt) && (
+                                    <p className="text-[10px] text-[var(--adm-muted)]">
+                                      Sent: {formatTimestampReadable(b.whatsappSentAt)}
+                                    </p>
+                                  )}
+                                  {sentActor && (
+                                    <p className="text-[10px] text-[var(--adm-muted)]">
+                                      Sent by:{' '}
+                                      <span className="font-medium text-[var(--adm-ink)]">
+                                        {sentActor}
+                                      </span>
+                                    </p>
+                                  )}
+                                  {approvedActor && approvedActor !== sentActor && (
+                                    <p className="text-[10px] text-[var(--adm-muted)]">
+                                      Approved by:{' '}
+                                      <span className="font-medium text-[var(--adm-ink)]">
+                                        {approvedActor}
+                                      </span>
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-3.5 px-4 align-top">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {/* 1-Click Send on WhatsApp */}
-                          {b.status !== 'cancelled' && (
+                          {/* Pending: 1-Click Approve & Send Direct Pass Link on WhatsApp */}
+                          {b.status === 'pending' && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleApproveAndSendWhatsApp(b)}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500 cursor-pointer disabled:opacity-50"
+                                title="Approve pass, trigger optional email/webhook, and open WhatsApp with direct /ticket/:id link"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>Approve &amp; Send Link</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleApproveOnly(b)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/35 bg-indigo-500/10 px-2 py-1.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/20 cursor-pointer disabled:opacity-50"
+                                title="Approve pass without opening WhatsApp"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Approve</span>
+                              </button>
+                            </>
+                          )}
+
+                          {/* Approved / Sent / Checked-in: 1-Click Share Direct Pass Link on WhatsApp */}
+                          {b.status !== 'pending' && b.status !== 'cancelled' && (
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleSendWhatsApp(b)}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500 cursor-pointer disabled:opacity-50"
-                              title="Download PNG pass, open WhatsApp with pre-filled pass details, and mark Sent"
+                              title="Open WhatsApp with direct /ticket/:id pass link (no image attachment needed)"
                             >
                               <MessageCircle className="w-3.5 h-3.5" />
-                              <span>{b.status === 'sent' ? 'Resend WA' : 'Send on WhatsApp'}</span>
+                              <span>{b.status === 'sent' ? 'Resend Link' : 'Send Pass Link'}</span>
                             </button>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyPassLink(b)}
+                            className="rounded-lg border border-[var(--adm-border)] p-1.5 text-[var(--adm-muted)] hover:bg-[var(--adm-surface-2)] hover:text-[var(--adm-ink)] cursor-pointer"
+                            title="Copy public /ticket/:id shareable link"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                          </button>
+
+                          <a
+                            href={getPublicTicketUrl(b.ticketId)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-lg border border-[var(--adm-border)] p-1.5 text-[var(--adm-muted)] hover:bg-[var(--adm-surface-2)] hover:text-[var(--adm-ink)]"
+                            title="Open public digital pass page"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
 
                           <button
                             type="button"
@@ -532,13 +757,41 @@ export function TicketBookingsTab({ onToast }: TicketBookingsTabProps) {
             </div>
 
             <div className="grid grid-cols-2 gap-2">
+              {previewBooking.status === 'pending' ? (
+                <button
+                  type="button"
+                  onClick={() => void handleApproveAndSendWhatsApp(previewBooking)}
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" /> Approve &amp; Send Pass Link on WhatsApp
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleSendWhatsApp(previewBooking)}
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" /> Send Pass Link on WhatsApp (No Attachment Needed)
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => void handleSendWhatsApp(previewBooking)}
-                className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer"
+                onClick={() => void handleCopyPassLink(previewBooking)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--adm-border)] px-3 py-2 text-xs font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
               >
-                <MessageCircle className="w-4 h-4" /> 1-Click Send on WhatsApp (Download + Open Chat)
+                <Link2 className="w-3.5 h-3.5" /> Copy Pass Link
               </button>
+
+              <a
+                href={getPublicTicketUrl(previewBooking.ticketId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--adm-border)] px-3 py-2 text-xs font-medium hover:bg-[var(--adm-surface-2)]"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Open Pass Page
+              </a>
+
               <button
                 type="button"
                 onClick={() => void handleDownloadPng(previewBooking)}
