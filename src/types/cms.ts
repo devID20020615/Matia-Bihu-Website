@@ -272,6 +272,7 @@ export interface AppearanceConfig {
     enableUpiDonations: boolean;
     enableThemeToggle: boolean;
     enableLanguageToggle: boolean;
+    showLiveVisitorBadge: boolean;
   };
 }
 
@@ -518,6 +519,51 @@ export interface SiteRevisionRecord {
   createdAt?: unknown;
 }
 
+export type VisitorDeviceType = 'Mobile' | 'Desktop';
+
+export type TrafficReferrerSource =
+  | 'WhatsApp'
+  | 'Facebook'
+  | 'Instagram'
+  | 'Google Search'
+  | 'Direct';
+
+export interface PresenceVisitor {
+  sessionId: string;
+  path: string;
+  device: VisitorDeviceType;
+  joinedAt?: unknown;
+  lastSeen?: unknown;
+}
+
+export interface PageViewRecord {
+  id: string;
+  timestamp?: unknown;
+  dateKey: string;
+  monthKey: string;
+  yearKey: string;
+  pagePath: string;
+  deviceType: VisitorDeviceType;
+  referrer: TrafficReferrerSource;
+}
+
+export interface TrafficBucketRecord {
+  id: string;
+  periodKey: string;
+  count: number;
+  mobile: number;
+  desktop: number;
+  dateKey?: string;
+  monthKey?: string;
+  yearKey?: string;
+  updatedAt?: unknown;
+}
+
+export interface TrafficSummaryRecord {
+  totalViews: number;
+  lastUpdated?: unknown;
+}
+
 export function getDefaultSiteState(): SiteStateData {
   return {
     version: 1,
@@ -618,6 +664,7 @@ export function getDefaultSiteState(): SiteStateData {
         enableUpiDonations: true,
         enableThemeToggle: true,
         enableLanguageToggle: true,
+        showLiveVisitorBadge: false,
       },
     },
     navigation: [

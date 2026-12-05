@@ -279,6 +279,59 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ticketId", "verificationHash", "fullName", "maskedPhone", "tierId", "tierName", "entryZone", "eventNight", "quantity", "totalAmount", "status", "createdAt", "updatedAt"]
+    },
+    "PageView": {
+      "title": "PageView",
+      "description": "Session-deduplicated anonymous visit record storing timestamp, day/month/year keys, route path, device type, and referrer source.",
+      "type": "object",
+      "properties": {
+        "timestamp": { "type": "string", "format": "date-time" },
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "monthKey": { "type": "string", "maxLength": 7 },
+        "yearKey": { "type": "string", "maxLength": 4 },
+        "pagePath": { "type": "string", "maxLength": 200 },
+        "deviceType": { "type": "string", "enum": ["Mobile", "Desktop"] },
+        "referrer": { "type": "string", "enum": ["WhatsApp", "Facebook", "Instagram", "Google Search", "Direct"] }
+      },
+      "required": ["timestamp", "dateKey", "monthKey", "yearKey", "pagePath", "deviceType", "referrer"]
+    },
+    "TrafficBucket": {
+      "title": "TrafficBucket",
+      "description": "Pre-aggregated daily, monthly, or yearly visit counter with Mobile vs Desktop breakdown.",
+      "type": "object",
+      "properties": {
+        "count": { "type": "number" },
+        "mobile": { "type": "number" },
+        "desktop": { "type": "number" },
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "monthKey": { "type": "string", "maxLength": 7 },
+        "yearKey": { "type": "string", "maxLength": 4 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["count", "mobile", "desktop", "updatedAt"]
+    },
+    "TrafficSummary": {
+      "title": "TrafficSummary",
+      "description": "Global cumulative view counter for all-time public website visits.",
+      "type": "object",
+      "properties": {
+        "totalViews": { "type": "number" },
+        "lastUpdated": { "type": "string", "format": "date-time" }
+      },
+      "required": ["totalViews", "lastUpdated"]
+    },
+    "PresenceVisitor": {
+      "title": "PresenceVisitor",
+      "description": "Ephemeral active visitor heartbeat document used when Realtime Database URL is unconfigured.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "path": { "type": "string", "maxLength": 200 },
+        "device": { "type": "string", "enum": ["Mobile", "Desktop"] },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "lastSeen": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "path", "device", "joinedAt", "lastSeen"]
     }
   },
   "firestore": {
@@ -337,6 +390,22 @@
     "/public_passes/{passId}": {
       "schema": { "$ref": "#/entities/PublicTicketPass" },
       "description": "PII-minimized shareable pass lookup for /ticket/:ticketId (single-doc get only; no listing)."
+    },
+    "/page_views/{viewId}": {
+      "schema": { "$ref": "#/entities/PageView" },
+      "description": "Session-deduplicated public visit logs (public create-only with strict schema; staff read-only)."
+    },
+    "/traffic_stats/summary": {
+      "schema": { "$ref": "#/entities/TrafficSummary" },
+      "description": "All-time view counter document incremented atomically once per visitor session."
+    },
+    "/traffic_stats/{granularity}/items/{periodId}": {
+      "schema": { "$ref": "#/entities/TrafficBucket" },
+      "description": "Daily, monthly, and yearly aggregated visit buckets under traffic_stats/daily|monthly|yearly/items."
+    },
+    "/presence_visitors/{sessionId}": {
+      "schema": { "$ref": "#/entities/PresenceVisitor" },
+      "description": "Ephemeral active visitor heartbeat documents for real-time live visitor counting."
     }
   }
 }

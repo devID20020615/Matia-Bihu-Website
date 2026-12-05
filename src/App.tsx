@@ -18,7 +18,9 @@ import { FaqSection } from './components/FaqSection';
 import { FooterSection } from './components/FooterSection';
 import { UpiDonationModal } from './components/UpiDonationModal';
 import { PublicTicketPassPage } from './components/PublicTicketPassPage';
+import { PublicLiveVisitorBadge } from './components/PublicLiveVisitorPill';
 import { AdminShell } from './components/admin/AdminShell';
+import { useRegisterPublicVisitor } from './hooks/useVisitorTracking';
 import {
   sanitizePublicArtistsForDisplay,
   sanitizePublicMomentsForDisplay,
@@ -378,6 +380,11 @@ function PublicSiteView({
         config={site.promoPopup}
         forcePreview={isPreview}
       />
+
+      <PublicLiveVisitorBadge
+        lang={lang}
+        enabled={Boolean(features.showLiveVisitorBadge && !isPreview)}
+      />
       </div>
     </SmoothScrollProvider>
   );
@@ -465,6 +472,14 @@ function AppRouter() {
     typeof window !== 'undefined' ? extractTicketIdFromLocation(window.location) : null
   );
   const [heroPhotoReady, setHeroPhotoReady] = useState(false);
+
+  const currentPublicPath = activeTicketId
+    ? `/ticket/${activeTicketId}`
+    : typeof window !== 'undefined'
+      ? window.location.pathname || '/'
+      : '/';
+
+  useRegisterPublicVisitor(currentPublicPath, !isAdminRoute);
 
   useEffect(() => {
     const syncRoute = () => {

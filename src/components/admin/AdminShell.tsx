@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
+  BarChart3,
   Eye,
   FileText,
   History,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
 import { FIREBASE_PROJECT_INFO, formatFirebaseAuthError } from '../../firebase';
+import { useLiveVisitorPresence } from '../../hooks/useVisitorTracking';
 import { ActivityLogsTab } from './ActivityLogsTab';
 import { ContentTab } from './ContentTab';
 import { GateScannerTab } from './GateScannerTab';
@@ -39,6 +41,7 @@ import { SocialTab } from './SocialTab';
 import { TicketBookingsTab } from './TicketBookingsTab';
 import { TicketsDesignerTab } from './TicketsDesignerTab';
 import { UsersTab } from './UsersTab';
+import { VisitorAnalyticsTab } from './VisitorAnalyticsTab';
 
 interface AdminShellProps {
   onExitToPublic: () => void;
@@ -47,6 +50,7 @@ interface AdminShellProps {
 
 type AdminTabId =
   | 'overview'
+  | 'analytics'
   | 'content'
   | 'tickets_designer'
   | 'ticket_bookings'
@@ -66,6 +70,7 @@ const ALL_NAV_ITEMS: {
   access?: 'all' | 'admin_or_higher' | 'admin_only' | 'super_admin_only';
 }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, access: 'all' },
+  { id: 'analytics', label: 'Visitor Analytics', icon: BarChart3, access: 'all' },
   { id: 'content', label: 'Content', icon: FileText, access: 'all' },
   { id: 'tickets_designer', label: 'Tickets & Pass Designer', icon: Ticket, access: 'all' },
   { id: 'ticket_bookings', label: 'Ticket Bookings', icon: TicketCheck, access: 'all' },
@@ -100,6 +105,7 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
   } = useCms();
 
   const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
+  const livePresence = useLiveVisitorPresence(Boolean(user && isAuthorizedStaff));
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [adminDark, setAdminDark] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -512,6 +518,20 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setActiveTab('analytics')}
+              title="Open Visitor Analytics Dashboard"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+            >
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+              <span className="tabular-nums">{livePresence.liveCount}</span>
+              <span className="hidden md:inline">Live Watching</span>
+            </button>
+
+            <button
+              type="button"
               onClick={toggleAdminTheme}
               className="rounded-lg border border-[var(--adm-border)] p-2 text-[var(--adm-muted)] hover:bg-[var(--adm-surface-2)] hover:text-[var(--adm-ink)] cursor-pointer"
               aria-label="Toggle dashboard light/dark theme"
@@ -568,6 +588,9 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
               }}
               onToast={showToast}
             />
+          )}
+          {safeActiveTab === 'analytics' && (
+            <VisitorAnalyticsTab livePresence={livePresence} onToast={showToast} />
           )}
           {safeActiveTab === 'content' && <ContentTab onToast={showToast} />}
           {safeActiveTab === 'tickets_designer' && <TicketsDesignerTab onToast={showToast} />}

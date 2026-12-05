@@ -26,6 +26,11 @@ const FEATURE_LABELS: { key: keyof SiteStateData['appearance']['features']; labe
   { key: 'enableUpiDonations', label: 'UPI Donation Modal', desc: 'Enable Support / Donate buttons & QR code' },
   { key: 'enableThemeToggle', label: 'Public Light/Dark Toggle', desc: 'Allow visitors to switch light and dark themes' },
   { key: 'enableLanguageToggle', label: 'Bilingual EN / অসমীয়া Switch', desc: 'Allow visitors to toggle English and Assamese' },
+  {
+    key: 'showLiveVisitorBadge',
+    label: 'Show Live Visitor Badge on Public Website',
+    desc: 'Displays a subtle "X people viewing now" indicator on the public website (OFF by default)',
+  },
 ];
 
 export function SettingsTab({ onToast }: SettingsTabProps) {

@@ -5,6 +5,7 @@ import {
   GoogleAuthProvider,
   setPersistence,
 } from 'firebase/auth';
+import { Database, getDatabase } from 'firebase/database';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -24,6 +25,27 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+const configuredDatabaseUrl = String(
+  import.meta.env.VITE_FIREBASE_DATABASE_URL ||
+    (firebaseConfig as { databaseURL?: string }).databaseURL ||
+    ''
+).trim();
+
+let rtdbInstance: Database | null = null;
+if (
+  configuredDatabaseUrl &&
+  /^https:\/\/[a-z0-9-]+\.(?:firebasedatabase\.app|firebaseio\.com)\/?$/i.test(configuredDatabaseUrl)
+) {
+  try {
+    rtdbInstance = getDatabase(app, configuredDatabaseUrl);
+  } catch {
+    rtdbInstance = null;
+  }
+}
+
+export const rtdb: Database | null = rtdbInstance;
+export const HAS_REALTIME_DB = Boolean(rtdbInstance);
+
 // Ensure admin sessions persist across page reloads & browser tabs
 if (typeof window !== 'undefined') {
   void setPersistence(auth, browserLocalPersistence).catch(() => {
@@ -35,6 +57,7 @@ export const FIREBASE_PROJECT_INFO = {
   projectId: firebaseConfig.projectId,
   authDomain: firebaseConfig.authDomain,
   firestoreDatabaseId: firebaseConfig.firestoreDatabaseId,
+  databaseURL: configuredDatabaseUrl,
 };
 
 export function formatFirebaseAuthError(error: unknown): string {
