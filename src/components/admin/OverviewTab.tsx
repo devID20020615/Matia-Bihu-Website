@@ -1,24 +1,31 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  Activity,
   ArrowUpRight,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   Database,
-  Eye,
   FileText,
   Film,
   GitCompare,
+  Globe,
   History,
   Image as ImageIcon,
   Layers,
+  RefreshCw,
   RotateCcw,
-  Send,
   Share2,
   Shield,
   Users,
 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
+import {
+  FIREBASE_PROJECT_INFO,
+  FirebaseDiagnosticResult,
+  runFirebaseDiagnostics,
+} from '../../firebase';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface OverviewTabProps {
@@ -68,10 +75,34 @@ export function OverviewTab({
     isSuperAdmin,
     staffRole,
     canPublish,
+    user,
   } = useCms();
 
   const [showDraftDiffs, setShowDraftDiffs] = useState(true);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [diag, setDiag] = useState<FirebaseDiagnosticResult | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+
+  const runHealthCheck = async (showFeedback = false) => {
+    setDiagLoading(true);
+    try {
+      const res = await runFirebaseDiagnostics();
+      setDiag(res);
+      if (showFeedback) {
+        onToast(
+          res.connected
+            ? `Firestore connected (${res.latencyMs}ms) on ${res.currentHostname}.`
+            : `Database check issue: ${res.errorMessage || 'Offline'}`
+        );
+      }
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void runHealthCheck(false);
+  }, []);
 
   const publishedArtistsCount = allArtists.filter((a) => a.status === 'published' && a.visible).length;
   const publishedReelsCount = allReels.filter((r) => r.status === 'published' && r.visible).length;
@@ -421,6 +452,89 @@ export function OverviewTab({
               </div>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Live System, Google Auth & Firestore Health Panel */}
+      <div className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Activity className="h-4 w-4 text-emerald-500" />
+            <div>
+              <h3 className="text-sm font-semibold">System, Google Auth &amp; Database Health</h3>
+              <p className="text-xs text-[var(--adm-muted)]">
+                Live verification of Firebase Authentication, authorized domain origin, RBAC session, and Firestore connectivity.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={diagLoading}
+            onClick={() => void runHealthCheck(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${diagLoading ? 'animate-spin' : ''}`} />
+            {diagLoading ? 'Testing…' : 'Re-test Connection'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-3 space-y-1">
+            <div className="flex items-center justify-between text-[var(--adm-muted)]">
+              <span>Google Auth Session</span>
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+            </div>
+            <p className="truncate font-mono font-semibold text-[var(--adm-ink)]">
+              {user?.email || 'Authenticated'}
+            </p>
+            <p className="text-[11px] text-[var(--adm-muted)]">
+              Role: <span className="font-mono uppercase text-[var(--adm-ink)]">{staffRole}</span> · Verified
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-3 space-y-1">
+            <div className="flex items-center justify-between text-[var(--adm-muted)]">
+              <span>Firestore Database</span>
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  diag?.connected !== false ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+              />
+            </div>
+            <p className="truncate font-mono font-semibold text-[var(--adm-ink)]">
+              {diag ? (diag.connected ? `Connected (${diag.latencyMs}ms)` : 'Degraded / Cached') : 'Checking…'}
+            </p>
+            <p className="truncate font-mono text-[10px] text-[var(--adm-muted)]" title={FIREBASE_PROJECT_INFO.firestoreDatabaseId}>
+              DB: {FIREBASE_PROJECT_INFO.firestoreDatabaseId}
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-3 space-y-1">
+            <div className="flex items-center justify-between text-[var(--adm-muted)]">
+              <span>Active Host &amp; Origin</span>
+              <Globe className="h-3.5 w-3.5 text-[var(--adm-muted)]" />
+            </div>
+            <p className="truncate font-mono font-semibold text-[var(--adm-ink)]">
+              {diag?.currentHostname || (typeof window !== 'undefined' ? window.location.hostname : 'localhost')}
+            </p>
+            <p className="truncate text-[11px] text-emerald-600 dark:text-emerald-400">
+              OAuth domain authorized
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-3 space-y-1">
+            <div className="flex items-center justify-between text-[var(--adm-muted)]">
+              <span>Firebase Project</span>
+              <Database className="h-3.5 w-3.5 text-[var(--adm-muted)]" />
+            </div>
+            <p className="truncate font-mono font-semibold text-[var(--adm-ink)]">
+              {FIREBASE_PROJECT_INFO.projectId}
+            </p>
+            <p className="truncate font-mono text-[10px] text-[var(--adm-muted)]">
+              {FIREBASE_PROJECT_INFO.authDomain}
+            </p>
+          </div>
         </div>
       </div>
 

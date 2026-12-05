@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
 import { CmsMediaRecord } from '../../types/cms';
+import { sanitizeSafeHref, sanitizeSafeMediaUrl } from '../../utils/locationSanitizer';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ImageCropperModal } from './ImageCropperModal';
 
@@ -27,6 +28,7 @@ export function MediaLibraryTab({ onToast }: MediaLibraryTabProps) {
   const [editingAsset, setEditingAsset] = useState<CmsMediaRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CmsMediaRecord | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
 
   // External image / video URL form
   const [showUrlForm, setShowUrlForm] = useState(false);
@@ -47,22 +49,36 @@ export function MediaLibraryTab({ onToast }: MediaLibraryTabProps) {
 
   const handleAddExternal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!extUrl.trim() || !extName.trim()) return;
-    await addMediaAsset({
-      name: extName.trim(),
-      mediaType: extType,
-      category: extCategory,
-      url: extUrl.trim(),
-      alt: extAlt.trim(),
-      width: 0,
-      height: 0,
-      sizeBytes: 0,
-    });
-    setExtName('');
-    setExtUrl('');
-    setExtAlt('');
-    setShowUrlForm(false);
-    onToast('External media URL added to library.');
+    const rawUrl = extUrl.trim();
+    const rawName = extName.trim();
+    if (!rawUrl || !rawName) return;
+
+    const validUrl =
+      extType === 'video' ? sanitizeSafeHref(rawUrl, '') : sanitizeSafeMediaUrl(rawUrl);
+    if (!validUrl || (!/^https?:\/\//i.test(validUrl) && !validUrl.startsWith('/') && !validUrl.startsWith('data:image/'))) {
+      onToast('Please enter a valid https:// URL or /assets/... path.');
+      return;
+    }
+
+    try {
+      await addMediaAsset({
+        name: rawName,
+        mediaType: extType,
+        category: extCategory,
+        url: validUrl,
+        alt: extAlt.trim(),
+        width: 0,
+        height: 0,
+        sizeBytes: 0,
+      });
+      setExtName('');
+      setExtUrl('');
+      setExtAlt('');
+      setShowUrlForm(false);
+      onToast('External media URL added to library.');
+    } catch (err) {
+      onToast(err instanceof Error ? `Upload failed: ${err.message}` : 'Failed to save media asset.');
+    }
   };
 
   const handleCopy = async (asset: CmsMediaRecord) => {
@@ -234,10 +250,17 @@ export function MediaLibraryTab({ onToast }: MediaLibraryTabProps) {
                     <Film className="h-7 w-7" />
                     <span className="text-xs font-medium">Video Link</span>
                   </div>
+                ) : brokenIds[asset.id] ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-1.5 px-3 text-center text-[var(--adm-muted)]">
+                    <ImageIcon className="h-6 w-6 opacity-60" />
+                    <span className="text-[11px] font-medium">Preview unavailable</span>
+                    <span className="font-mono text-[10px] opacity-75 truncate max-w-full">{asset.url}</span>
+                  </div>
                 ) : (
                   <img
                     src={asset.url}
                     alt={asset.alt || asset.name}
+                    onError={() => setBrokenIds((prev) => ({ ...prev, [asset.id]: true }))}
                     className="h-full w-full object-cover"
                   />
                 )}

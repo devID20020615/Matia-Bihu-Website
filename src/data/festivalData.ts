@@ -66,6 +66,9 @@ export const IMAGES = {
   communityBackstage: '/src/assets/images/bihu_community_backstage_1796118600186.jpg',
 } as const;
 
+export const DEFAULT_STORY_YOUTUBE_EMBED =
+  'https://www.youtube.com/embed/jkfx-_Pn9Ec?si=jrvLaUIdE5wwq4gL';
+
 export const NEXT_BOHAG_ISO = '2027-04-14T18:00:00+05:30';
 
 export const SANMILANI_CONTACT = {
@@ -508,20 +511,20 @@ export const UI_COPY = {
     chapterNum: { en: 'i.', as: '১.' },
     chapterLabel: { en: 'The Story', as: 'আমাৰ কথা' },
     leadStart: {
-      en: 'Every Bohag, Matia gathers for Rongali Bihu under the open sky. Dhol, pepa and gogona rise first, then the voices of Assam. ',
-      as: 'প্ৰতি বহাগত মাটিয়া মুকলি আকাশৰ তলত ৰঙালী বিহুৰ আনন্দত গোট খায়। প্ৰথমে বাজি উঠে ঢোল, পেঁপা আৰু গগনা, তাৰ পিছত অসমৰ সুৰীয়া কণ্ঠ। ',
+      en: 'Every Bohag, Matia, Assam gathers for Rongali Bihu under the open sky. Dhol, pepa and gogona rise first, then the voices of Assam Bihu. ',
+      as: 'প্ৰতি বহাগত মাটিয়া, গোৱালপাৰা, অসমত মুকলি আকাশৰ তলত ৰঙালী বিহুৰ আনন্দত ৰাইজ গোট খায়। প্ৰথমে বাজি উঠে ঢোল, পেঁপা আৰু গগনা, তাৰ পিছত অসমৰ সুৰীয়া কণ্ঠ। ',
     },
     leadItalic: {
       en: 'This is our stage.',
       as: 'এয়াই আমাৰ মঞ্চ।',
     },
     secondaryNote: {
-      en: 'Rooted in Matia, Goalpara, Assam since 1971, Matia Anchalik Rongali Bihu Sanmilani (Matia Bihu) brings together elders, Husori troupes, Bihu dance competitions, Rongali Bihu cultural nights, and celebrated Assamese artists in a shared spring celebration.',
+      en: 'Rooted in Matia, Goalpara, Assam since 1971, Matia Anchalik Rongali Bihu Sanmilani (Matia Bihu) is a landmark Matia Goalpara spring festival—bringing together elders, Husori troupes, Assam Bihu dance competitions, Rongali Bihu cultural nights, and celebrated Assamese artists in Matia, Assam.',
       as: '১৯৭১ চনৰ পৰা মাটিয়া, গোৱালপাৰা, অসমত প্ৰতিষ্ঠিত মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনীয়ে বয়োজ্যেষ্ঠ, হুঁচৰি দল, বিহু নৃত্য প্ৰতিযোগিতা, ৰঙালী বিহুৰ সাংস্কৃতিক নিশা আৰু অসমৰ প্ৰখ্যাত শিল্পীসকলক বহাগৰ আনন্দত একত্ৰিত কৰে।',
     },
     figCaption: {
-      en: 'Fig. 01 — Open-sky Rongali Bihu evening in Matia, Goalpara, Assam',
-      as: 'চিত্ৰ ০১ — মাটিয়া, গোৱালপাৰা, অসমত মুকলি আকাশৰ তলত ৰঙালী বিহুৰ সন্ধিয়া',
+      en: 'Fig. 01 — “Tomar Kotha (তোমাৰ কথা)” · Angarag Papon Mohanta Live Concert at Matia Anchalik Rongali Bihu, Goalpara',
+      as: 'চিত্ৰ ০১ — “তোমাৰ কথা” · মাটিয়া আঞ্চলিক ৰঙালী বিহুৰ মঞ্চত অংগৰাগ পাপন মহন্তৰ লাইভ কনচাৰ্ট',
     },
   },
   artists: {

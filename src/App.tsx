@@ -28,6 +28,7 @@ import {
   CmsMomentRecord,
   CmsReelRecord,
   SiteStateData,
+  isSectionEffectivelyVisible,
 } from './types/cms';
 
 interface PublicSiteViewProps {
@@ -122,10 +123,14 @@ function PublicSiteView({
     [site.sections]
   );
 
-  const reelsConfig = site.sections.find((s) => s.key === 'reels');
-  const momentsConfig = site.sections.find((s) => s.key === 'moments');
-  const showReels = reelsConfig ? reelsConfig.visible : true;
-  const showMoments = momentsConfig ? momentsConfig.visible : true;
+  const visibilityOpts = useMemo(
+    () => ({ customBlocksCount: blocks.length }),
+    [blocks.length]
+  );
+
+  const showHero = isSectionEffectivelyVisible(site, 'hero', visibilityOpts);
+  const showReels = isSectionEffectivelyVisible(site, 'reels', visibilityOpts);
+  const showMoments = isSectionEffectivelyVisible(site, 'moments', visibilityOpts);
 
   // Avoid rendering MomentsSection twice since reels & moments live in the same editorial chapter
   let renderedMomentsBlock = false;
@@ -145,7 +150,7 @@ function PublicSiteView({
   return (
     <div
       style={appearanceStyle}
-      className={`${theme === 'dark' ? 'dark' : ''} min-h-screen bg-[var(--bg)] text-[var(--ink)] selection:bg-[var(--crimson)] selection:text-[#efe5ce]`}
+      className={`${theme === 'dark' ? 'dark' : ''} min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] selection:bg-[var(--crimson)] selection:text-[#efe5ce]`}
     >
       {!prefersReduced && !isPreview && (
         <motion.div
@@ -166,94 +171,19 @@ function PublicSiteView({
         onToggleTheme={handleToggleTheme}
         onOpenDonate={() => setDonateOpen(true)}
         site={site}
+        customBlocksCount={blocks.length}
         hasAnnouncement={site.announcementBar.enabled}
         isPreview={isPreview}
       />
 
-      {sortedSections.map((sec) => {
-        if (!sec.visible) return null;
-
-        switch (sec.key) {
-          case 'hero':
+      <main className={`flex-1 ${!showHero && !isPreview ? 'pt-[60px]' : ''}`}>
+        {sortedSections.map((sec) => {
+          // Footer section still renders its minimal copyright + Admin colophon bar when Contact hero is disabled
+          if (sec.key === 'footer') {
+            const showContactHero = isSectionEffectivelyVisible(site, 'footer', visibilityOpts);
             return (
               <React.Fragment key={sec.id}>
-                <HeroStage lang={lang} site={site} artists={artists} />
-                {features.showGamosaDividers && <GamosaWeaveDivider />}
-              </React.Fragment>
-            );
-          case 'story': {
-            chapterCounter += 1;
-            const num = formatChapterNum(chapterCounter);
-            return <StorySection key={sec.id} lang={lang} site={site} chapterNum={num} />;
-          }
-          case 'artists': {
-            chapterCounter += 1;
-            const num = formatChapterNum(chapterCounter);
-            return (
-              <ArtistsSection
-                key={sec.id}
-                lang={lang}
-                site={site}
-                artists={artists}
-                chapterNum={num}
-              />
-            );
-          }
-          case 'reels':
-          case 'moments': {
-            if (renderedMomentsBlock) return null;
-            if (!showReels && !showMoments) return null;
-            renderedMomentsBlock = true;
-            chapterCounter += 1;
-            const num = formatChapterNum(chapterCounter);
-            return (
-              <MomentsSection
-                key={sec.id}
-                lang={lang}
-                site={site}
-                moments={moments}
-                reels={reels}
-                showReels={showReels}
-                showMoments={showMoments}
-                chapterNum={num}
-              />
-            );
-          }
-          case 'custom_blocks':
-            return (
-              <CustomBlocksSection key={sec.id} lang={lang} blocks={blocks} />
-            );
-          case 'committee': {
-            chapterCounter += 1;
-            const num = formatChapterNum(chapterCounter);
-            return (
-              <CommitteeSection
-                key={sec.id}
-                lang={lang}
-                site={site}
-                committee={committee}
-                chapterNum={num}
-              />
-            );
-          }
-          case 'faq': {
-            const visibleFaqs = (site.footer.faq?.items || []).filter((i) => i.visible !== false);
-            if (visibleFaqs.length === 0) return null;
-            chapterCounter += 1;
-            const num = formatChapterNum(chapterCounter);
-            return (
-              <FaqSection
-                key={sec.id}
-                lang={lang}
-                site={site}
-                chapterNum={num}
-              />
-            );
-          }
-          case 'footer':
-            return (
-              <React.Fragment key={sec.id}>
-                {features.showGamosaDividers && <GamosaWeaveDivider />}
+                {showContactHero && features.showGamosaDividers && <GamosaWeaveDivider />}
                 <FooterSection
                   lang={lang}
                   theme={theme}
@@ -261,13 +191,96 @@ function PublicSiteView({
                   onOpenDonate={() => setDonateOpen(true)}
                   onOpenAdmin={onOpenAdmin}
                   site={site}
+                  showContactHero={showContactHero}
                 />
               </React.Fragment>
             );
-          default:
+          }
+
+          if (!isSectionEffectivelyVisible(site, sec.key, visibilityOpts)) {
             return null;
-        }
-      })}
+          }
+
+          switch (sec.key) {
+            case 'hero':
+              return (
+                <React.Fragment key={sec.id}>
+                  <HeroStage lang={lang} site={site} artists={artists} />
+                  {features.showGamosaDividers && <GamosaWeaveDivider />}
+                </React.Fragment>
+              );
+            case 'story': {
+              chapterCounter += 1;
+              const num = formatChapterNum(chapterCounter);
+              return <StorySection key={sec.id} lang={lang} site={site} chapterNum={num} />;
+            }
+            case 'artists': {
+              chapterCounter += 1;
+              const num = formatChapterNum(chapterCounter);
+              return (
+                <ArtistsSection
+                  key={sec.id}
+                  lang={lang}
+                  site={site}
+                  artists={artists}
+                  chapterNum={num}
+                />
+              );
+            }
+            case 'reels':
+            case 'moments': {
+              if (renderedMomentsBlock) return null;
+              if (!showReels && !showMoments) return null;
+              renderedMomentsBlock = true;
+              chapterCounter += 1;
+              const num = formatChapterNum(chapterCounter);
+              return (
+                <MomentsSection
+                  key={sec.id}
+                  lang={lang}
+                  site={site}
+                  moments={moments}
+                  reels={reels}
+                  showReels={showReels}
+                  showMoments={showMoments}
+                  chapterNum={num}
+                />
+              );
+            }
+            case 'custom_blocks':
+              return (
+                <CustomBlocksSection key={sec.id} lang={lang} blocks={blocks} />
+              );
+            case 'committee': {
+              chapterCounter += 1;
+              const num = formatChapterNum(chapterCounter);
+              return (
+                <CommitteeSection
+                  key={sec.id}
+                  lang={lang}
+                  site={site}
+                  committee={committee}
+                  chapterNum={num}
+                />
+              );
+            }
+            case 'faq': {
+              chapterCounter += 1;
+              const num = formatChapterNum(chapterCounter);
+              return (
+                <FaqSection
+                  key={sec.id}
+                  lang={lang}
+                  site={site}
+                  chapterNum={num}
+                />
+              );
+            }
+            default:
+              return null;
+          }
+        })}
+      </main>
 
       {features.enableUpiDonations && (
         <UpiDonationModal

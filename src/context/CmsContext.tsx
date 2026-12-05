@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   User,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from 'firebase/auth';
 import {
@@ -25,10 +27,12 @@ import {
   OperationType,
   auth,
   db,
+  formatFirebaseAuthError,
   googleProvider,
   handleFirestoreError,
   testConnection,
 } from '../firebase';
+import { sanitizeSafeHref, sanitizeSafeMediaUrl } from '../utils/locationSanitizer';
 import {
   ActivityChangeDiff,
   ActivityLogRecord,
@@ -41,6 +45,7 @@ import {
   CmsMediaRecord,
   CmsMomentRecord,
   CmsReelRecord,
+  ContentStatus,
   SiteRevisionRecord,
   SiteStateData,
   getDefaultArtists,
@@ -55,6 +60,7 @@ export interface CmsContextValue {
   // Auth & RBAC
   user: User | null;
   authLoading: boolean;
+  signingIn: boolean;
   staffProfile: AdminUserRecord | null;
   staffRole: AdminRole | null;
   isAuthorizedStaff: boolean;
@@ -323,6 +329,18 @@ function mergeSiteStateWithDefaults(raw: Partial<SiteStateData> | null | undefin
     items: Array.isArray(rawFaq?.items) && rawFaq.items.length > 0 ? rawFaq.items : defFaq.items,
   };
 
+  const rawStoryFeatured = raw.story?.featuredImage;
+  const isLegacyDefaultStoryPhoto =
+    !rawStoryFeatured ||
+    rawStoryFeatured === '/src/assets/images/bihu_main_stage_crowd_1796118597181.jpg' ||
+    rawStoryFeatured === '/images/matia-bihu-stage.jpg';
+
+  const rawFigCaptionEn = (raw.story?.figCaption?.en || '').trim();
+  const isLegacyDefaultFigCaption =
+    !rawFigCaptionEn ||
+    rawFigCaptionEn === 'Fig. 01 — Open-sky Bohag evening at the Matia Anchalik main stage, Goalpara' ||
+    rawFigCaptionEn === 'Fig. 01 — Open-sky Rongali Bihu evening in Matia, Goalpara, Assam';
+
   return {
     version: typeof raw.version === 'number' ? raw.version : def.version,
     brand: raw.brand?.en !== undefined ? raw.brand : def.brand,
@@ -331,6 +349,8 @@ function mergeSiteStateWithDefaults(raw: Partial<SiteStateData> | null | undefin
     story: {
       ...def.story,
       ...(raw.story || {}),
+      featuredImage: isLegacyDefaultStoryPhoto ? def.story.featuredImage : rawStoryFeatured,
+      figCaption: isLegacyDefaultFigCaption ? def.story.figCaption : raw.story!.figCaption,
       stats: Array.isArray(raw.story?.stats) && raw.story.stats.length > 0 ? raw.story.stats : def.story.stats,
     },
     artistsSection: { ...def.artistsSection, ...(raw.artistsSection || {}) },
@@ -456,6 +476,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   // Auth state
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
   const [staffProfile, setStaffProfile] = useState<AdminUserRecord | null>(null);
 
   // Public state
@@ -490,6 +511,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void testConnection();
+    // Handle redirect callback if signInWithRedirect fallback was triggered
+    void getRedirectResult(auth).catch(() => {
+      // Handled via onAuthStateChanged or explicit signInWithGoogle call
+    });
   }, []);
 
   // Public Firestore listeners
@@ -594,9 +619,16 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Auth listener & staff resolution
-  // Auth listener & staff resolution (instant for bootstrapped Super Admin & cached staff)
+  // Auth listener & staff resolution (instant for bootstrapped Super Admin & cached staff, with live role/active subscription)
   useEffect(() => {
+    let staffUnsub: (() => void) | null = null;
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      if (staffUnsub) {
+        staffUnsub();
+        staffUnsub = null;
+      }
+
       setUser(nextUser);
       if (!nextUser || !nextUser.emailVerified || !nextUser.email) {
         setStaffProfile(null);
@@ -671,8 +703,9 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         setAuthLoading(true);
       }
 
+      const adminRef = doc(db, 'admins', nextUser.uid);
+
       try {
-        const adminRef = doc(db, 'admins', nextUser.uid);
         const adminSnap = await Promise.race([
           getDoc(adminRef),
           new Promise<never>((_, reject) =>
@@ -685,7 +718,11 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           const resolved: AdminUserRecord = { id: adminSnap.id, ...data };
           setStaffProfile(resolved);
           if (typeof window !== 'undefined') {
-            window.sessionStorage.setItem(cacheKey, JSON.stringify(resolved));
+            if (resolved.active) {
+              window.sessionStorage.setItem(cacheKey, JSON.stringify(resolved));
+            } else {
+              window.sessionStorage.removeItem(cacheKey);
+            }
           }
         } else {
           const inviteRef = doc(db, 'admin_invites', emailLower);
@@ -728,9 +765,34 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       } finally {
         setAuthLoading(false);
       }
+
+      // 3. Real-time listener on admins/{uid} so role changes or suspensions apply immediately
+      staffUnsub = onSnapshot(
+        adminRef,
+        (snap) => {
+          if (snap.exists()) {
+            const data = snap.data() as Omit<AdminUserRecord, 'id'>;
+            const resolved: AdminUserRecord = { id: snap.id, ...data };
+            setStaffProfile(resolved);
+            if (typeof window !== 'undefined') {
+              if (resolved.active) {
+                window.sessionStorage.setItem(cacheKey, JSON.stringify(resolved));
+              } else {
+                window.sessionStorage.removeItem(cacheKey);
+              }
+            }
+          }
+        },
+        () => {
+          // Ignore snapshot listener error for unauthorized accounts
+        }
+      );
     });
 
-    return () => unsub();
+    return () => {
+      if (staffUnsub) staffUnsub();
+      unsub();
+    };
   }, []);
 
   const isOwnerEmail = Boolean(
@@ -1113,10 +1175,42 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   }, [publicLoaded, serverConfirmedEmpty, isAuthorizedStaff, canPublish, rawPublishedSite, seedDatabaseIfEmpty]);
 
   const signInWithGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
-  }, []);
+    if (signingIn) return;
+    setSigningIn(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: string }).code) : '';
+      if (code === 'auth/popup-blocked') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          throw new Error(formatFirebaseAuthError(redirectErr));
+        }
+      }
+      throw new Error(formatFirebaseAuthError(err));
+    } finally {
+      setSigningIn(false);
+    }
+  }, [signingIn]);
 
   const signOutUser = useCallback(async () => {
+    if (typeof window !== 'undefined') {
+      try {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < window.sessionStorage.length; i++) {
+          const k = window.sessionStorage.key(i);
+          if (k && k.startsWith('marbs_staff_cache_')) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach((k) => window.sessionStorage.removeItem(k));
+      } catch {
+        // Ignore sessionStorage cleanup error
+      }
+    }
+    setStaffProfile(null);
     await signOut(auth);
   }, []);
 
@@ -1448,18 +1542,21 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [user, canPublish, logActivity]
   );
 
-  // Artists CRUD with field-level diff logging (strict draft-first until Publish Changes)
+  // Artists CRUD with field-level diff logging (Admins respect selected status; Editors save as draft)
   const saveArtist = useCallback(
     async (item: CmsArtistRecord) => {
       if (!user) throw new Error('Not authenticated');
       const id = item.id || makeSafeId('artist');
       const existing = allArtists.find((a) => a.id === id) || null;
-      const status = item.status === 'archived' && canPublish ? 'archived' : 'draft';
+      const status: ContentStatus =
+        canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+          ? item.status
+          : 'draft';
       const nextPayload = {
         name: { en: item.name.en || '', as: item.name.as || '' },
         role: { en: item.role.en || '', as: item.role.as || '' },
         highlight: { en: item.highlight.en || '', as: item.highlight.as || '' },
-        image: item.image || '',
+        image: sanitizeSafeMediaUrl(item.image || ''),
         motif: item.motif,
         tone: item.tone,
         status,
@@ -1481,8 +1578,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           'artists',
           item.name.en || id,
           existing
-            ? `Saved artist to draft (${diffs.length} change${diffs.length === 1 ? '' : 's'})`
-            : `Created artist in draft`,
+            ? `Saved artist (${status} · ${diffs.length} change${diffs.length === 1 ? '' : 's'})`
+            : `Created artist (${status})`,
           diffs
         );
       } catch (err) {
@@ -1513,15 +1610,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       try {
         const batch = writeBatch(db);
         ordered.forEach((item, idx) => {
+          const nextStatus: ContentStatus =
+            canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+              ? item.status
+              : 'draft';
           batch.update(doc(db, 'cms_artists', item.id), {
             order: idx,
-            status: item.status === 'archived' ? 'archived' : 'draft',
+            status: nextStatus,
             updatedAt: serverTimestamp(),
             updatedBy: user.uid,
           });
         });
         await batch.commit();
-        await logActivity('reorder', 'artists', 'Artists Roster', `Reordered ${ordered.length} artists in draft`, [
+        await logActivity('reorder', 'artists', 'Artists Roster', `Reordered ${ordered.length} artists`, [
           {
             field: 'order',
             before: allArtists.map((a) => a.name.en).slice(0, 6).join(' → '),
@@ -1532,22 +1633,25 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, 'cms_artists');
       }
     },
-    [user, allArtists, logActivity]
+    [user, allArtists, canPublish, logActivity]
   );
 
-  // Reels CRUD with field-level diff logging (strict draft-first until Publish Changes)
+  // Reels CRUD with field-level diff logging (Admins respect selected status; Editors save as draft)
   const saveReel = useCallback(
     async (item: CmsReelRecord) => {
       if (!user) throw new Error('Not authenticated');
       const id = item.id || makeSafeId('reel');
       const existing = allReels.find((r) => r.id === id) || null;
-      const status = item.status === 'archived' && canPublish ? 'archived' : 'draft';
+      const status: ContentStatus =
+        canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+          ? item.status
+          : 'draft';
       const nextPayload = {
         shortcode: (item.shortcode || '').slice(0, 64),
-        url: (item.url || '').slice(0, 500),
+        url: sanitizeSafeHref((item.url || '').slice(0, 500), ''),
         platform: item.platform || 'instagram',
         caption: { en: item.caption.en || '', as: item.caption.as || '' },
-        fallbackImage: item.fallbackImage || '',
+        fallbackImage: sanitizeSafeMediaUrl(item.fallbackImage || ''),
         status,
         visible: Boolean(item.visible),
         order: Math.max(0, Number(item.order) || 0),
@@ -1566,7 +1670,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           existing ? 'update' : 'create',
           'reels',
           item.caption.en || item.shortcode || id,
-          existing ? `Saved reel to draft (${diffs.length} change(s))` : `Added reel to draft (${item.shortcode || item.url})`,
+          existing ? `Saved reel (${status} · ${diffs.length} change(s))` : `Added reel (${status})`,
           diffs
         );
       } catch (err) {
@@ -1597,15 +1701,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       try {
         const batch = writeBatch(db);
         ordered.forEach((item, idx) => {
+          const nextStatus: ContentStatus =
+            canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+              ? item.status
+              : 'draft';
           batch.update(doc(db, 'cms_reels', item.id), {
             order: idx,
-            status: item.status === 'archived' ? 'archived' : 'draft',
+            status: nextStatus,
             updatedAt: serverTimestamp(),
             updatedBy: user.uid,
           });
         });
         await batch.commit();
-        await logActivity('reorder', 'reels', 'Social Reels', `Reordered ${ordered.length} reels in draft`, [
+        await logActivity('reorder', 'reels', 'Social Reels', `Reordered ${ordered.length} reels`, [
           {
             field: 'order',
             before: allReels.map((r) => r.shortcode || r.id).join(' → '),
@@ -1616,16 +1724,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, 'cms_reels');
       }
     },
-    [user, allReels, logActivity]
+    [user, allReels, canPublish, logActivity]
   );
 
-  // Moments CRUD with field-level diff logging (strict draft-first until Publish Changes)
+  // Moments CRUD with field-level diff logging (Admins respect selected status; Editors save as draft)
   const saveMoment = useCallback(
     async (item: CmsMomentRecord) => {
       if (!user) throw new Error('Not authenticated');
       const id = item.id || makeSafeId('moment');
       const existing = allMoments.find((m) => m.id === id) || null;
-      const status = item.status === 'archived' && canPublish ? 'archived' : 'draft';
+      const status: ContentStatus =
+        canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+          ? item.status
+          : 'draft';
       const safeYear = Math.max(1971, Math.min(2100, Number(item.year) || 2025));
       const nextPayload = {
         frameNo: (item.frameNo || '01').slice(0, 16),
@@ -1634,7 +1745,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         year: safeYear,
         aspectRatio: (item.aspectRatio || '4 / 3').slice(0, 20),
         layoutSpan: (item.layoutSpan || 'md:col-span-6').slice(0, 80),
-        image: item.image || '',
+        image: sanitizeSafeMediaUrl(item.image || ''),
         motif: item.motif || 'xorai',
         tone: item.tone || 'muga',
         status,
@@ -1655,7 +1766,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           existing ? 'update' : 'create',
           'moments',
           item.caption.en || `Frame #${item.frameNo}`,
-          existing ? `Saved moment to draft (${diffs.length} change(s))` : `Added Frame #${item.frameNo} to draft`,
+          existing ? `Saved moment (${status} · ${diffs.length} change(s))` : `Added Frame #${item.frameNo} (${status})`,
           diffs
         );
       } catch (err) {
@@ -1686,29 +1797,36 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       try {
         const batch = writeBatch(db);
         ordered.forEach((item, idx) => {
+          const nextStatus: ContentStatus =
+            canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+              ? item.status
+              : 'draft';
           batch.update(doc(db, 'cms_moments', item.id), {
             order: idx,
-            status: item.status === 'archived' ? 'archived' : 'draft',
+            status: nextStatus,
             updatedAt: serverTimestamp(),
             updatedBy: user.uid,
           });
         });
         await batch.commit();
-        await logActivity('reorder', 'moments', 'Moments Archive', `Reordered ${ordered.length} moments in draft`);
+        await logActivity('reorder', 'moments', 'Moments Archive', `Reordered ${ordered.length} moments`);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, 'cms_moments');
       }
     },
-    [user, logActivity]
+    [user, canPublish, logActivity]
   );
 
-  // Committee CRUD with diff logging (strict draft-first until Publish Changes)
+  // Committee CRUD with diff logging (Admins respect selected status; Editors save as draft)
   const saveCommitteeMember = useCallback(
     async (item: CmsCommitteeRecord) => {
       if (!user) throw new Error('Not authenticated');
       const id = item.id || makeSafeId('member');
       const existing = allCommittee.find((c) => c.id === id) || null;
-      const status = item.status === 'archived' && canPublish ? 'archived' : 'draft';
+      const status: ContentStatus =
+        canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+          ? item.status
+          : 'draft';
       const nextPayload = {
         name: { en: item.name.en || '', as: item.name.as || '' },
         role: { en: item.role.en || '', as: item.role.as || '' },
@@ -1731,7 +1849,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           existing ? 'update' : 'create',
           'committee',
           item.name.en || id,
-          existing ? `Saved committee member to draft (${diffs.length} change(s))` : `Added committee member to draft`,
+          existing ? `Saved committee member (${status} · ${diffs.length} change(s))` : `Added committee member (${status})`,
           diffs
         );
       } catch (err) {
@@ -1762,36 +1880,43 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       try {
         const batch = writeBatch(db);
         ordered.forEach((item, idx) => {
+          const nextStatus: ContentStatus =
+            canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+              ? item.status
+              : 'draft';
           batch.update(doc(db, 'cms_committee', item.id), {
             order: idx,
-            status: item.status === 'archived' ? 'archived' : 'draft',
+            status: nextStatus,
             updatedAt: serverTimestamp(),
             updatedBy: user.uid,
           });
         });
         await batch.commit();
-        await logActivity('reorder', 'committee', 'Organizing Committee', `Reordered ${ordered.length} members in draft`);
+        await logActivity('reorder', 'committee', 'Organizing Committee', `Reordered ${ordered.length} members`);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, 'cms_committee');
       }
     },
-    [user, logActivity]
+    [user, canPublish, logActivity]
   );
 
-  // Custom Blocks CRUD with diff logging (strict draft-first until Publish Changes)
+  // Custom Blocks CRUD with diff logging (Admins respect selected status; Editors save as draft)
   const saveCustomBlock = useCallback(
     async (item: CmsCustomBlockRecord) => {
       if (!user) throw new Error('Not authenticated');
       const id = item.id || makeSafeId('block');
       const existing = allBlocks.find((b) => b.id === id) || null;
-      const status = item.status === 'archived' && canPublish ? 'archived' : 'draft';
+      const status: ContentStatus =
+        canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+          ? item.status
+          : 'draft';
       const nextPayload = {
         kicker: { en: item.kicker.en || '', as: item.kicker.as || '' },
         title: { en: item.title.en || '', as: item.title.as || '' },
         body: { en: item.body.en || '', as: item.body.as || '' },
         ctaLabel: { en: item.ctaLabel.en || '', as: item.ctaLabel.as || '' },
-        ctaUrl: (item.ctaUrl || '').slice(0, 500),
-        image: item.image || '',
+        ctaUrl: sanitizeSafeHref((item.ctaUrl || '').slice(0, 500), '#'),
+        image: sanitizeSafeMediaUrl(item.image || ''),
         status,
         visible: Boolean(item.visible),
         order: Math.max(0, Number(item.order) || 0),
@@ -1810,7 +1935,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           existing ? 'update' : 'create',
           'blocks',
           item.title.en || id,
-          existing ? `Saved custom block to draft (${diffs.length} change(s))` : `Created custom block in draft`,
+          existing ? `Saved custom block (${status} · ${diffs.length} change(s))` : `Created custom block (${status})`,
           diffs
         );
       } catch (err) {
@@ -1841,33 +1966,44 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       try {
         const batch = writeBatch(db);
         ordered.forEach((item, idx) => {
+          const nextStatus: ContentStatus =
+            canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+              ? item.status
+              : 'draft';
           batch.update(doc(db, 'cms_blocks', item.id), {
             order: idx,
-            status: item.status === 'archived' ? 'archived' : 'draft',
+            status: nextStatus,
             updatedAt: serverTimestamp(),
             updatedBy: user.uid,
           });
         });
         await batch.commit();
-        await logActivity('reorder', 'blocks', 'Custom Content Blocks', `Reordered ${ordered.length} blocks in draft`);
+        await logActivity('reorder', 'blocks', 'Custom Content Blocks', `Reordered ${ordered.length} blocks`);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, 'cms_blocks');
       }
     },
-    [user, logActivity]
+    [user, canPublish, logActivity]
   );
 
   // Media Library CRUD
   const addMediaAsset = useCallback(
     async (asset: Omit<CmsMediaRecord, 'id' | 'createdAt' | 'uploadedBy'>): Promise<CmsMediaRecord> => {
       if (!user) throw new Error('Not authenticated');
+      const safeUrl =
+        asset.mediaType === 'video'
+          ? sanitizeSafeHref(asset.url, '')
+          : sanitizeSafeMediaUrl(asset.url);
+      if (!safeUrl) {
+        throw new Error('Invalid or unsafe media URL.');
+      }
       const id = makeSafeId('media');
       try {
         await setDoc(doc(db, 'cms_media', id), {
           name: (asset.name || 'Untitled Asset').slice(0, 160),
           mediaType: asset.mediaType,
           category: asset.category,
-          url: asset.url,
+          url: safeUrl,
           alt: (asset.alt || '').slice(0, 240),
           width: Math.max(0, Math.min(12000, Math.round(asset.width || 0))),
           height: Math.max(0, Math.min(12000, Math.round(asset.height || 0))),
@@ -1878,7 +2014,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         await logActivity('upload', 'media', asset.name, `Category: ${asset.category}, type: ${asset.mediaType}`, [
           { field: 'asset', before: '(new)', after: `${asset.name} (${asset.category})` },
         ]);
-        return { id, ...asset, uploadedBy: user.uid };
+        return { id, ...asset, url: safeUrl, uploadedBy: user.uid };
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `cms_media/${id}`);
       }
@@ -1893,13 +2029,42 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     ) => {
       if (!user) throw new Error('Not authenticated');
       const existing = mediaLibrary.find((m) => m.id === id) || null;
+      const sanitizedPatch = { ...patch };
+      if (typeof sanitizedPatch.url === 'string') {
+        const cleanUrl = sanitizeSafeMediaUrl(sanitizedPatch.url);
+        if (!cleanUrl) throw new Error('Invalid or unsafe media URL.');
+        sanitizedPatch.url = cleanUrl;
+      }
       const diffs = computeFieldDiffs(
         existing as unknown as Record<string, unknown>,
-        { ...(existing || {}), ...patch } as unknown as Record<string, unknown>
+        { ...(existing || {}), ...sanitizedPatch } as unknown as Record<string, unknown>
       );
       try {
-        await updateDoc(doc(db, 'cms_media', id), patch);
-        await logActivity('update', 'media', patch.name || existing?.name || id, 'Replaced or updated media asset', diffs);
+        await updateDoc(doc(db, 'cms_media', id), sanitizedPatch);
+
+        // If the asset's URL was replaced, automatically propagate the new URL across workingDraft references
+        const oldUrl = existing?.url;
+        const newUrl = sanitizedPatch.url;
+        if (oldUrl && newUrl && oldUrl !== newUrl) {
+          setWorkingDraft((prev) => ({
+            ...prev,
+            logoUrl: prev.logoUrl === oldUrl ? newUrl : prev.logoUrl,
+            hero: {
+              ...prev.hero,
+              backgroundImage: prev.hero.backgroundImage === oldUrl ? newUrl : prev.hero.backgroundImage,
+            },
+            story: {
+              ...prev.story,
+              featuredImage: prev.story.featuredImage === oldUrl ? newUrl : prev.story.featuredImage,
+            },
+            promoPopup: {
+              ...prev.promoPopup,
+              imageUrl: prev.promoPopup.imageUrl === oldUrl ? newUrl : prev.promoPopup.imageUrl,
+            },
+          }));
+        }
+
+        await logActivity('update', 'media', sanitizedPatch.name || existing?.name || id, 'Replaced or updated media asset', diffs);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `cms_media/${id}`);
       }
@@ -2070,6 +2235,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     () => ({
       user,
       authLoading,
+      signingIn,
       staffProfile,
       staffRole,
       isAuthorizedStaff,
@@ -2139,6 +2305,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [
       user,
       authLoading,
+      signingIn,
       staffProfile,
       staffRole,
       isAuthorizedStaff,

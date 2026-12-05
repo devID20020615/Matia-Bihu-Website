@@ -81,14 +81,14 @@ export function FaqSection({ lang, site, chapterNum }: FaqSectionProps) {
                   type="button"
                   onClick={() => setExpandedId(isExpanded ? null : item.id)}
                   aria-expanded={isExpanded}
-                  className="group w-full text-left py-5 md:py-6 grid grid-cols-[36px_1fr_auto] md:grid-cols-[52px_1fr_auto] items-baseline gap-4 cursor-pointer focus-visible:outline-offset-[-2px]"
+                  className="group w-full text-left py-4 sm:py-5 md:py-6 grid grid-cols-[28px_1fr_auto] sm:grid-cols-[38px_1fr_auto] md:grid-cols-[52px_1fr_auto] items-baseline gap-2.5 sm:gap-4 cursor-pointer focus-visible:outline-offset-[-2px]"
                 >
                   <span className="font-editorial italic font-medium text-base md:text-lg text-[var(--crimson)] tabular-nums">
                     {formatIdx(idx)}
                   </span>
 
                   <span
-                    className={`font-editorial font-medium text-[clamp(22px,2.5vw,34px)] leading-snug transition-colors duration-200 ${
+                    className={`font-editorial font-medium text-[clamp(20px,2.5vw,34px)] leading-snug transition-colors duration-200 break-words ${
                       isExpanded
                         ? 'text-[var(--crimson)] italic'
                         : 'text-[var(--ink)] group-hover:text-[var(--crimson)]'
@@ -115,7 +115,7 @@ export function FaqSection({ lang, site, chapterNum }: FaqSectionProps) {
                       transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
                       className="overflow-hidden"
                     >
-                      <div className="pb-6 pt-1 pl-[36px] md:pl-[52px] pr-6 max-w-3xl">
+                      <div className="pb-6 pt-1 pl-[28px] sm:pl-[38px] md:pl-[52px] pr-2 sm:pr-6 max-w-3xl">
                         <p className="text-[var(--mute)] text-base md:text-[17px] leading-[1.75]">
                           {answerText}
                         </p>

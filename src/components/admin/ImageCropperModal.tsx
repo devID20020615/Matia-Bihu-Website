@@ -36,6 +36,16 @@ const ASPECT_PRESETS: AspectPreset[] = [
   { id: '1:1', label: '1:1 Square', ratio: 1 },
 ];
 
+const ALLOWED_RASTER_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
+const MAX_RAW_FILE_BYTES = 20 * 1024 * 1024; // 20 MB
+
 export function ImageCropperModal({
   open,
   initialImageUrl = '',
@@ -89,11 +99,13 @@ export function ImageCropperModal({
     naturalSize.w > 0 && naturalSize.h > 0 ? naturalSize.w / naturalSize.h : frameRatio;
   const fitByHeight = imgRatio > frameRatio;
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setError('Please choose a valid image file (PNG, JPG, WebP).');
+  const loadValidatedFile = (file: File) => {
+    if (!ALLOWED_RASTER_MIMES.has(file.type.toLowerCase())) {
+      setError('Unsupported file format. Please choose a valid PNG, JPG, WebP, GIF, or AVIF image.');
+      return;
+    }
+    if (file.size > MAX_RAW_FILE_BYTES) {
+      setError(`Image file is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum file size is 20 MB.`);
       return;
     }
     setError(null);
@@ -106,7 +118,24 @@ export function ImageCropperModal({
         setOffset({ x: 0, y: 0 });
       }
     };
+    reader.onerror = () => {
+      setError('Failed to read image file from your device.');
+    };
     reader.readAsDataURL(file);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    loadValidatedFile(file);
+  };
+
+  const handleDropFile = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    loadValidatedFile(file);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -272,15 +301,20 @@ export function ImageCropperModal({
             {!srcUrl ? (
               <div
                 onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onDrop={handleDropFile}
                 className="flex min-h-[340px] cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[var(--adm-border)] bg-[var(--adm-surface)] p-8 text-center hover:border-[var(--adm-ink)] transition-colors"
               >
                 <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--adm-surface-2)] text-[var(--adm-ink)]">
                   <Upload className="h-5 w-5" />
                 </div>
                 <div>
-                  <p className="text-sm font-semibold">Click to select an image from your device</p>
+                  <p className="text-sm font-semibold">Click or drag &amp; drop an image from your device</p>
                   <p className="mt-1 text-xs text-[var(--adm-muted)]">
-                    PNG, JPG, or WebP · Automatically cropped & optimized under 380KB
+                    PNG, JPG, WebP, GIF, or AVIF (up to 20MB) · Automatically cropped &amp; optimized under 220KB
                   </p>
                 </div>
               </div>
@@ -375,7 +409,7 @@ export function ImageCropperModal({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
               onChange={handleFileChange}
               className="hidden"
             />

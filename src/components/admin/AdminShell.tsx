@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
+import { FIREBASE_PROJECT_INFO, formatFirebaseAuthError } from '../../firebase';
 import { ActivityLogsTab } from './ActivityLogsTab';
 import { ContentTab } from './ContentTab';
 import { LayoutTab } from './LayoutTab';
@@ -70,6 +71,7 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
   const {
     user,
     authLoading,
+    signingIn,
     isAuthorizedStaff,
     isSuperAdmin,
     staffRole,
@@ -178,20 +180,24 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
 
           <button
             type="button"
+            disabled={signingIn}
             onClick={async () => {
               setAuthError(null);
               try {
                 await signInWithGoogle();
               } catch (err) {
-                setAuthError(
-                  err instanceof Error ? err.message : 'Google sign-in was cancelled.'
-                );
+                setAuthError(formatFirebaseAuthError(err));
               }
             }}
-            className="w-full rounded-xl bg-[var(--adm-accent)] px-4 py-3 text-sm font-medium text-[var(--adm-accent-fg)] hover:opacity-90 transition-opacity cursor-pointer"
+            className="w-full rounded-xl bg-[var(--adm-accent)] px-4 py-3 text-sm font-medium text-[var(--adm-accent-fg)] hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
           >
-            Continue with Google
+            {signingIn ? 'Opening Google Sign-In…' : 'Continue with Google'}
           </button>
+
+          <div className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 font-mono text-[10px] text-[var(--adm-muted)] flex flex-wrap items-center justify-between gap-2">
+            <span>Host: {typeof window !== 'undefined' ? window.location.hostname : 'localhost'}</span>
+            <span>Project: {FIREBASE_PROJECT_INFO.projectId}</span>
+          </div>
 
           <div className="border-t border-[var(--adm-border)] pt-4 flex items-center justify-between">
             <button

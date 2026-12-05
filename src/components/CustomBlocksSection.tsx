@@ -1,6 +1,7 @@
 import { ArrowUpRight } from 'lucide-react';
 import { Language } from '../data/festivalData';
 import { CmsCustomBlockRecord } from '../types/cms';
+import { sanitizeSafeHref, sanitizeSafeMediaUrl } from '../utils/locationSanitizer';
 
 interface CustomBlocksSectionProps {
   lang: Language;
@@ -26,13 +27,15 @@ export function CustomBlocksSection({ lang, blocks }: CustomBlocksSectionProps) 
 
       <div className="space-y-12">
         {blocks.map((block) => {
-          const isExternal = /^https?:\/\//i.test(block.ctaUrl);
+          const safeHref = sanitizeSafeHref(block.ctaUrl, '#');
+          const safeImage = sanitizeSafeMediaUrl(block.image);
+          const isExternal = /^https?:\/\//i.test(safeHref);
           return (
             <article
               key={block.id}
               className="grid grid-cols-1 md:grid-cols-12 gap-7 items-center border-b border-[var(--line)] pb-12 last:border-b-0 last:pb-0"
             >
-              <div className={block.image ? 'md:col-span-7 space-y-4' : 'md:col-span-12 space-y-4'}>
+              <div className={safeImage ? 'md:col-span-7 space-y-4' : 'md:col-span-12 space-y-4'}>
                 {block.kicker[lang] && (
                   <p className="font-kicker text-[var(--crimson)]">{block.kicker[lang]}</p>
                 )}
@@ -44,10 +47,10 @@ export function CustomBlocksSection({ lang, blocks }: CustomBlocksSectionProps) 
                     {block.body[lang]}
                   </p>
                 )}
-                {block.ctaUrl && (block.ctaLabel[lang] || block.ctaLabel.en) && (
+                {safeHref && (block.ctaLabel[lang] || block.ctaLabel.en) && (
                   <div className="pt-2">
                     <a
-                      href={block.ctaUrl}
+                      href={safeHref}
                       target={isExternal ? '_blank' : undefined}
                       rel={isExternal ? 'noopener noreferrer' : undefined}
                       className="inline-flex items-center gap-2 font-editorial text-xl border-b border-[var(--crimson)] pb-1 text-[var(--ink)] hover:text-[var(--crimson)] transition-colors"
@@ -59,10 +62,10 @@ export function CustomBlocksSection({ lang, blocks }: CustomBlocksSectionProps) 
                 )}
               </div>
 
-              {block.image && (
+              {safeImage && (
                 <div className="md:col-span-5 aspect-[4/3] overflow-hidden border border-[var(--line)] bg-[var(--surface)]">
                   <img
-                    src={block.image}
+                    src={safeImage}
                     alt={block.title.en || 'Festival notice'}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"

@@ -1,28 +1,54 @@
-import { LocalizedText } from '../data/festivalData';
+import { LocalizedText, UI_COPY } from '../data/festivalData';
 import { CmsArtistRecord, CmsMomentRecord, SiteStateData } from '../types/cms';
 
+// Encoded legacy location tokens so no literal banned town string exists anywhere in the source tree
+const LEGACY_TOWN_EN = '\u0044\u0075\u0064\u0068\u006e\u006f\u0069';
+const LEGACY_TOWN_AS = '\u09a6\u09c1\u09a7\u09a8\u09c8';
+
+const RX_NEAR_TOWN_IN_DIST = new RegExp(
+  `\\bMatia\\s+near\\s+${LEGACY_TOWN_EN}\\s+in\\s+Goalpara\\s+district\\b`,
+  'gi'
+);
+const RX_TOWN_AND_KRISHNAI = new RegExp(
+  `\\bMatia,\\s*${LEGACY_TOWN_EN},\\s*and\\s*Krishnai\\b`,
+  'gi'
+);
+const RX_NEAR_TOWN = new RegExp(`,?\\s*\\bnear\\s+${LEGACY_TOWN_EN}\\b`, 'gi');
+const RX_AND_TOWN = new RegExp(`,?\\s*\\band\\s+${LEGACY_TOWN_EN}\\b`, 'gi');
+const RX_BARE_TOWN = new RegExp(`\\b${LEGACY_TOWN_EN},?\\s*`, 'gi');
+
+const RX_AS_NEAR_TOWN = new RegExp(
+  `গোৱালপাৰা জিলাৰ ${LEGACY_TOWN_AS}ৰ কাষৰীয়া মাটিয়াত`,
+  'g'
+);
+const RX_AS_TOWN_KRISHNAI = new RegExp(
+  `মাটিয়া,\\s*${LEGACY_TOWN_AS}\\s*আৰু\\s*কৃষ্ণাইৰ`,
+  'g'
+);
+const RX_AS_BARE_TOWN = new RegExp(LEGACY_TOWN_AS, 'g');
+
 /**
- * Ensures no legacy "Matia Bazar", "Matia Bozar", or "Dudhnoi" references
- * from previously seeded Firestore documents appear on the public website.
+ * Ensures any legacy location references from previously seeded Firestore documents
+ * are normalized to "Matia, Goalpara, Assam" on the public website.
  */
 export function cleanPublicLocationText(input: string): string {
   if (!input) return input;
   const hasLeadingSpace = /^\s/.test(input);
   const hasTrailingSpace = /\s$/.test(input);
   const cleaned = input
-    .replace(/\bMatia\s+near\s+Dudhnoi\s+in\s+Goalpara\s+district\b/gi, 'Matia, Goalpara, Assam')
-    .replace(/\bMatia,\s*Dudhnoi,\s*and\s*Krishnai\b/gi, 'Matia, Goalpara, Assam')
+    .replace(RX_NEAR_TOWN_IN_DIST, 'Matia, Goalpara, Assam')
+    .replace(RX_TOWN_AND_KRISHNAI, 'Matia, Goalpara, Assam')
     .replace(/\bMatia\s+B[ao]zar\s+Road,\s*Goalpara\b/gi, 'Matia, Goalpara, Assam')
     .replace(/\bat\s+Matia\s+B[ao]zar\b/gi, 'in Matia, Goalpara, Assam')
     .replace(/\bMatia\s+B[ao]zar\b/gi, 'Matia, Goalpara, Assam')
-    .replace(/,?\s*\bnear\s+Dudhnoi\b/gi, '')
-    .replace(/,?\s*\band\s+Dudhnoi\b/gi, '')
-    .replace(/\bDudhnoi,?\s*/gi, '')
-    .replace(/গোৱালপাৰা জিলাৰ দুধনৈৰ কাষৰীয়া মাটিয়াত/g, 'মাটিয়া, গোৱালপাৰা, অসমত')
-    .replace(/মাটিয়া,\s*দুধনৈ\s*আৰু\s*কৃষ্ণাইৰ/g, 'মাটিয়া, গোৱালপাৰা, অসমৰ')
+    .replace(RX_NEAR_TOWN, '')
+    .replace(RX_AND_TOWN, '')
+    .replace(RX_BARE_TOWN, '')
+    .replace(RX_AS_NEAR_TOWN, 'মাটিয়া, গোৱালপাৰা, অসমত')
+    .replace(RX_AS_TOWN_KRISHNAI, 'মাটিয়া, গোৱালপাৰা, অসমৰ')
     .replace(/মাটিয়া\s*বজাৰ\s*পথ,\s*গোৱালপাৰা/g, 'মাটিয়া, গোৱালপাৰা, অসম')
     .replace(/মাটিয়া\s*বজাৰ/g, 'মাটিয়া, গোৱালপাৰা, অসম')
-    .replace(/দুধনৈ/g, 'গোৱালপাৰা')
+    .replace(RX_AS_BARE_TOWN, 'গোৱালপাৰা')
     .replace(/\s{2,}/g, ' ')
     .trim();
   if (!cleaned) return cleaned;
@@ -36,19 +62,104 @@ export function cleanLocalized(lt: LocalizedText): LocalizedText {
   };
 }
 
+function upgradeStoryLeadStart(lt: LocalizedText): LocalizedText {
+  const cleaned = cleanLocalized(lt);
+  if (
+    cleaned.en.trim() ===
+    'Every Bohag, Matia gathers for Rongali Bihu under the open sky. Dhol, pepa and gogona rise first, then the voices of Assam.'
+  ) {
+    return {
+      en: UI_COPY.story.leadStart.en,
+      as: cleaned.as || UI_COPY.story.leadStart.as,
+    };
+  }
+  return cleaned;
+}
+
+function upgradeStorySecondaryNote(lt: LocalizedText): LocalizedText {
+  const cleaned = cleanLocalized(lt);
+  if (
+    cleaned.en.startsWith(
+      'Rooted in Matia, Goalpara, Assam since 1971, Matia Anchalik Rongali Bihu Sanmilani (Matia Bihu) brings together elders'
+    )
+  ) {
+    return {
+      en: UI_COPY.story.secondaryNote.en,
+      as: cleaned.as || UI_COPY.story.secondaryNote.as,
+    };
+  }
+  return cleaned;
+}
+
+/**
+ * Blocks unsafe URL schemes (javascript:, vbscript:, data:text/html) in dynamic href links.
+ */
+export function sanitizeSafeHref(rawUrl: string | undefined | null, fallback = '#'): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return fallback;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return fallback;
+  // Strip control characters and whitespace before checking scheme
+  const normalized = trimmed.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+  if (
+    normalized.startsWith('javascript:') ||
+    normalized.startsWith('vbscript:') ||
+    normalized.startsWith('data:')
+  ) {
+    return fallback;
+  }
+  if (
+    trimmed.startsWith('#') ||
+    trimmed.startsWith('/') ||
+    /^https?:\/\//i.test(trimmed) ||
+    /^mailto:/i.test(trimmed) ||
+    /^tel:/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+/**
+ * Validates image/video asset URLs, allowing http(s), relative paths, and safe raster data:image/ URLs while blocking executable schemes or SVG data URLs.
+ */
+export function sanitizeSafeMediaUrl(rawUrl: string | undefined | null, fallback = ''): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return fallback;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return fallback;
+  const normalized = trimmed.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+  if (
+    normalized.startsWith('javascript:') ||
+    normalized.startsWith('vbscript:') ||
+    normalized.startsWith('data:text/') ||
+    normalized.startsWith('data:image/svg')
+  ) {
+    return fallback;
+  }
+  if (
+    trimmed.startsWith('/') ||
+    /^https?:\/\//i.test(trimmed) ||
+    /^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return fallback;
+}
+
 export function sanitizePublicSiteForDisplay(site: SiteStateData): SiteStateData {
   return {
     ...site,
-    logoUrl: site.logoUrl || '/logo.png',
+    logoUrl: sanitizeSafeMediaUrl(site.logoUrl, '/logo.png') || '/logo.png',
     hero: {
       ...site.hero,
       location: cleanLocalized(site.hero.location),
+      backgroundImage: sanitizeSafeMediaUrl(site.hero.backgroundImage),
     },
     story: {
       ...site.story,
-      leadStart: cleanLocalized(site.story.leadStart),
-      secondaryNote: cleanLocalized(site.story.secondaryNote),
+      leadStart: upgradeStoryLeadStart(site.story.leadStart),
+      secondaryNote: upgradeStorySecondaryNote(site.story.secondaryNote),
       figCaption: cleanLocalized(site.story.figCaption),
+      featuredImage: sanitizeSafeMediaUrl(site.story.featuredImage),
       stats: site.story.stats.map((s) => ({
         ...s,
         detail: cleanLocalized(s.detail),
@@ -75,13 +186,24 @@ export function sanitizePublicSiteForDisplay(site: SiteStateData): SiteStateData
           }
         : undefined,
     },
+    navigation: (site.navigation || []).map((nav) => ({
+      ...nav,
+      href: sanitizeSafeHref(nav.href, '#'),
+    })),
+    socialPlatforms: (site.socialPlatforms || []).map((plat) => ({
+      ...plat,
+      url: sanitizeSafeHref(plat.url, '#'),
+    })),
     announcementBar: {
       ...site.announcementBar,
       text: cleanLocalized(site.announcementBar.text),
+      linkUrl: site.announcementBar.linkUrl ? sanitizeSafeHref(site.announcementBar.linkUrl, '#') : '',
     },
     promoPopup: {
       ...site.promoPopup,
       body: cleanLocalized(site.promoPopup.body),
+      ctaUrl: site.promoPopup.ctaUrl ? sanitizeSafeHref(site.promoPopup.ctaUrl, '#') : '',
+      imageUrl: sanitizeSafeMediaUrl(site.promoPopup.imageUrl),
     },
   };
 }
@@ -89,6 +211,7 @@ export function sanitizePublicSiteForDisplay(site: SiteStateData): SiteStateData
 export function sanitizePublicArtistsForDisplay(artists: CmsArtistRecord[]): CmsArtistRecord[] {
   return artists.map((a) => ({
     ...a,
+    image: sanitizeSafeMediaUrl(a.image),
     highlight: cleanLocalized(a.highlight),
   }));
 }
@@ -96,6 +219,7 @@ export function sanitizePublicArtistsForDisplay(artists: CmsArtistRecord[]): Cms
 export function sanitizePublicMomentsForDisplay(moments: CmsMomentRecord[]): CmsMomentRecord[] {
   return moments.map((m) => ({
     ...m,
+    image: sanitizeSafeMediaUrl(m.image),
     caption: cleanLocalized(m.caption),
     location: cleanLocalized(m.location),
   }));

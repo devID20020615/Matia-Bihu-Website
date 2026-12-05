@@ -157,14 +157,19 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
                   type="button"
                   onClick={() => setExpandedId(isExpanded ? null : artist.id)}
                   aria-expanded={isExpanded}
-                  className="group w-full text-left py-4 md:py-5 grid grid-cols-[40px_1fr_auto] md:grid-cols-[58px_1fr_auto] items-baseline gap-4 cursor-pointer focus-visible:outline-offset-[-2px]"
+                  className="group w-full text-left py-4 md:py-5 grid grid-cols-[28px_1fr_auto] sm:grid-cols-[42px_1fr_auto] md:grid-cols-[58px_1fr_auto] items-baseline gap-2.5 sm:gap-4 cursor-pointer focus-visible:outline-offset-[-2px]"
                 >
                   <span className="font-editorial italic font-medium text-base md:text-lg text-[var(--crimson)] tabular-nums">
                     {formatIdx(idx)}
                   </span>
 
-                  <span className="font-editorial font-medium text-[clamp(24px,3.6vw,54px)] leading-[1.08] transition-transform duration-300 ease-out group-hover:translate-x-3 group-hover:italic group-hover:text-[var(--crimson)]">
-                    {artist.name[lang] || artist.name.en}
+                  <span className="min-w-0">
+                    <span className="block font-editorial font-medium text-[clamp(22px,3.6vw,54px)] leading-[1.08] transition-transform duration-300 ease-out group-hover:translate-x-2 sm:group-hover:translate-x-3 group-hover:italic group-hover:text-[var(--crimson)] break-words">
+                      {artist.name[lang] || artist.name.en}
+                    </span>
+                    <span className="sm:hidden block font-kicker text-[10px] text-[var(--mute)] mt-1 truncate">
+                      {artist.role[lang] || artist.role.en}
+                    </span>
                   </span>
 
                   <span className="inline-flex items-center gap-3 font-kicker text-[var(--mute)] shrink-0">
@@ -188,7 +193,7 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
                       transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
                       className="overflow-hidden"
                     >
-                      <div className="pb-6 pt-2 pl-[40px] md:pl-[58px] grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-6 items-start">
+                      <div className="pb-6 pt-2 pl-0 sm:pl-[42px] md:pl-[58px] grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-5 sm:gap-6 items-start">
                         <div className="aspect-[3/4] w-36 sm:w-full overflow-hidden border border-[var(--line)] bg-[var(--surface)]">
                           {!imgBroken ? (
                             <img
@@ -230,8 +235,8 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
           })}
 
           {/* Closing Editorial Tribute Line: "And Many More…" */}
-          <div className="py-7 md:py-9 pl-[40px] md:pl-[58px] flex flex-col sm:flex-row sm:items-baseline justify-between gap-3 border-b border-[var(--line-strong)]">
-            <p className="font-editorial italic font-medium text-[clamp(26px,3.2vw,46px)] leading-tight text-[var(--crimson)]">
+          <div className="py-7 md:py-9 pl-0 sm:pl-[42px] md:pl-[58px] flex flex-col sm:flex-row sm:items-baseline justify-between gap-3 border-b border-[var(--line-strong)]">
+            <p className="font-editorial italic font-medium text-[clamp(24px,3.2vw,46px)] leading-tight text-[var(--crimson)]">
               {site.artistsSection.andManyMore[lang] || UI_COPY.artists.andManyMore[lang]}
             </p>
             <p className="text-sm text-[var(--mute)] max-w-md sm:text-right leading-relaxed">

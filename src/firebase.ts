@@ -1,5 +1,10 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -18,6 +23,50 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Ensure admin sessions persist across page reloads & browser tabs
+if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Ignore persistence initialization warnings in restricted iframe contexts
+  });
+}
+
+export const FIREBASE_PROJECT_INFO = {
+  projectId: firebaseConfig.projectId,
+  authDomain: firebaseConfig.authDomain,
+  firestoreDatabaseId: firebaseConfig.firestoreDatabaseId,
+};
+
+export function formatFirebaseAuthError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const msg = error instanceof Error ? error.message : String(error || '');
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : 'current domain';
+
+  if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+    return `Domain "${hostname}" is not yet listed in Firebase Authorized Domains. Open Firebase Console → project "${firebaseConfig.projectId}" → Authentication → Settings → Authorized domains, and add "${hostname}".`;
+  }
+  if (code === 'auth/popup-blocked' || msg.includes('auth/popup-blocked')) {
+    return 'Your browser blocked the Google sign-in popup window. Please allow popups for this site and click "Continue with Google" again.';
+  }
+  if (
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request' ||
+    msg.includes('auth/popup-closed-by-user') ||
+    msg.includes('auth/cancelled-popup-request')
+  ) {
+    return 'Google sign-in window was closed before completing authentication. Click "Continue with Google" to try again.';
+  }
+  if (code === 'auth/network-request-failed' || msg.includes('auth/network-request-failed')) {
+    return 'Network connection error while contacting Google Authentication. Please check your internet connection or ad-blocker settings.';
+  }
+  if (code === 'auth/operation-not-allowed' || msg.includes('auth/operation-not-allowed')) {
+    return `Google Sign-In provider is disabled in Firebase project "${firebaseConfig.projectId}". Enable Google under Firebase Console → Authentication → Sign-in method.`;
+  }
+  return msg || 'Google sign-in could not be completed. Please try again.';
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -71,20 +120,61 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<boolean> {
+export interface FirebaseDiagnosticResult {
+  connected: boolean;
+  latencyMs: number;
+  projectId: string;
+  databaseId: string;
+  authDomain: string;
+  currentHostname: string;
+  errorMessage?: string;
+}
+
+export async function runFirebaseDiagnostics(): Promise<FirebaseDiagnosticResult> {
+  const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const currentHostname = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
+    const end = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    return {
+      connected: true,
+      latencyMs: Math.max(1, Math.round(end - start)),
+      projectId: firebaseConfig.projectId,
+      databaseId: firebaseConfig.firestoreDatabaseId,
+      authDomain: firebaseConfig.authDomain,
+      currentHostname,
+    };
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes('the client is offline')
-    ) {
-      console.error('Please check your Firebase configuration.');
-      return false;
+    const end = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('the client is offline')) {
+      return {
+        connected: false,
+        latencyMs: Math.max(1, Math.round(end - start)),
+        projectId: firebaseConfig.projectId,
+        databaseId: firebaseConfig.firestoreDatabaseId,
+        authDomain: firebaseConfig.authDomain,
+        currentHostname,
+        errorMessage: 'Firestore client is offline or unable to reach the server.',
+      };
     }
-    return true;
+    return {
+      connected: true,
+      latencyMs: Math.max(1, Math.round(end - start)),
+      projectId: firebaseConfig.projectId,
+      databaseId: firebaseConfig.firestoreDatabaseId,
+      authDomain: firebaseConfig.authDomain,
+      currentHostname,
+    };
   }
+}
+
+export async function testConnection(): Promise<boolean> {
+  const res = await runFirebaseDiagnostics();
+  if (!res.connected && res.errorMessage) {
+    console.error('Please check your Firebase configuration:', res.errorMessage);
+  }
+  return res.connected;
 }
 
 export const BOOTSTRAPPED_OWNER_EMAIL = 'nickdevdsx@gmail.com';

@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import { Language, UI_COPY } from '../data/festivalData';
-import { SiteStateData } from '../types/cms';
+import { SiteStateData, getEffectiveNavigationLinks } from '../types/cms';
 
 interface NavbarProps {
   lang: Language;
@@ -11,6 +11,7 @@ interface NavbarProps {
   onToggleTheme: () => void;
   onOpenDonate: () => void;
   site: SiteStateData;
+  customBlocksCount?: number;
   hasAnnouncement?: boolean;
   isPreview?: boolean;
 }
@@ -22,19 +23,24 @@ export function Navbar({
   onToggleTheme,
   onOpenDonate,
   site,
+  customBlocksCount,
   hasAnnouncement = false,
   isPreview = false,
 }: NavbarProps) {
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const navLinks = site.navigation.filter((n) => n.visible);
+  // Single source of truth: filters out any navigation link whose target section is hidden in CMS
+  const navLinks = useMemo(
+    () => getEffectiveNavigationLinks(site, { customBlocksCount }),
+    [site, customBlocksCount]
+  );
   const { features } = site.appearance;
 
   useEffect(() => {
     if (isPreview) return;
     const onScroll = () => {
-      setScrolled(window.scrollY > window.innerHeight * 0.78);
+      setScrolled(window.scrollY > Math.min(window.innerHeight * 0.78, 520));
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -62,15 +68,21 @@ export function Navbar({
         } left-0 right-0 z-40 transition-all duration-300 ${
           scrolled
             ? 'bg-[var(--bg)]/94 text-[var(--ink)] border-b border-[var(--line)] backdrop-blur-md'
-            : 'bg-gradient-to-b from-[#110807]/75 to-transparent text-[#efe5ce]'
+            : 'bg-gradient-to-b from-[#110807]/80 to-transparent text-[#efe5ce]'
         }`}
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
-        <div className="max-w-[1440px] mx-auto px-[4vw] h-[60px] flex items-center justify-between gap-8">
+        <div className="max-w-[1440px] mx-auto px-[4vw] h-[60px] flex items-center justify-between gap-2.5 sm:gap-5 md:gap-8">
           {/* Zone 1: Official Crest + Single-line Brand Wordmark */}
           <a
             href="#hero"
-            className="inline-flex items-center gap-2.5 font-kicker whitespace-nowrap shrink-0 hover:opacity-80 transition-opacity"
+            onClick={(e) => {
+              if (!document.getElementById('hero')) {
+                e.preventDefault();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+            }}
+            className="inline-flex items-center gap-2 sm:gap-2.5 font-kicker whitespace-nowrap min-w-0 shrink hover:opacity-80 transition-opacity"
           >
             <img
               src={site.logoUrl || '/logo.png'}
@@ -80,43 +92,47 @@ export function Navbar({
                   e.currentTarget.src = '/logo.png';
                 }
               }}
-              className={`h-9 w-auto object-contain shrink-0 transition-[filter] duration-300 ${
+              className={`h-8 sm:h-9 w-auto object-contain shrink-0 transition-[filter] duration-300 ${
                 !scrolled || theme === 'dark'
                   ? 'drop-shadow-[0_0_6px_rgba(239,229,206,0.48)]'
                   : 'drop-shadow-[0_1px_2px_rgba(28,16,12,0.16)]'
               }`}
             />
-            <span>{site.brand[lang] || site.brand.en}</span>
+            <span className="truncate max-w-[146px] min-[375px]:max-w-[195px] sm:max-w-none">
+              {site.brand[lang] || site.brand.en}
+            </span>
           </a>
 
-          {/* Zone 2: Dynamic CMS navigation links */}
-          <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 font-kicker"
-          >
-            {navLinks.map((item) => {
-              const isExternal = /^https?:\/\//i.test(item.href);
-              return (
-                <a
-                  key={item.id}
-                  href={item.href}
-                  target={isExternal ? '_blank' : undefined}
-                  rel={isExternal ? 'noopener noreferrer' : undefined}
-                  className="relative py-1 whitespace-nowrap shrink-0 transition-opacity hover:opacity-70 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-[1px] after:w-full after:bg-[var(--crimson)] after:scale-x-0 after:origin-left after:transition-transform after:duration-200 hover:after:scale-x-100"
-                >
-                  {item.label[lang] || item.label.en}
-                </a>
-              );
-            })}
-          </nav>
+          {/* Zone 2: Dynamic CMS navigation links (auto-hides links whose target sections are disabled) */}
+          {navLinks.length > 0 && (
+            <nav
+              aria-label="Primary navigation"
+              className="hidden md:flex items-center gap-6 lg:gap-8 font-kicker"
+            >
+              {navLinks.map((item) => {
+                const isExternal = /^https?:\/\//i.test(item.href);
+                return (
+                  <a
+                    key={item.id}
+                    href={item.href}
+                    target={isExternal ? '_blank' : undefined}
+                    rel={isExternal ? 'noopener noreferrer' : undefined}
+                    className="relative py-1 whitespace-nowrap shrink-0 transition-opacity hover:opacity-70 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-[1px] after:w-full after:bg-[var(--crimson)] after:scale-x-0 after:origin-left after:transition-transform after:duration-200 hover:after:scale-x-100"
+                  >
+                    {item.label[lang] || item.label.en}
+                  </a>
+                );
+              })}
+            </nav>
+          )}
 
           {/* Zone 3: Language Toggle & Mobile Menu Trigger */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {features.enableLanguageToggle && (
               <button
                 type="button"
                 onClick={onToggleLang}
-                className={`px-3.5 py-1.5 text-xs font-medium tracking-wider border transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 sm:px-3.5 py-1.5 text-xs font-medium tracking-wider border transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
                   scrolled
                     ? 'border-[var(--line-strong)] hover:bg-[var(--crimson)] hover:border-[var(--crimson)] hover:text-[#efe5ce]'
                     : 'border-[#efe5ce]/45 hover:bg-[#d3a347] hover:border-[#d3a347] hover:text-[#110807]'
@@ -162,15 +178,15 @@ export function Navbar({
               exit={{ x: '100%' }}
               transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-[84vw] max-w-sm h-full bg-[var(--bg)] text-[var(--ink)] border-l border-[var(--line)] flex flex-col justify-between p-7"
+              className="w-[86vw] max-w-sm h-full bg-[var(--bg)] text-[var(--ink)] border-l border-[var(--line)] flex flex-col justify-between p-5 sm:p-7 overflow-y-auto"
               style={{
-                paddingTop: 'calc(24px + env(safe-area-inset-top, 0px))',
-                paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))',
+                paddingTop: 'calc(20px + env(safe-area-inset-top, 0px))',
+                paddingBottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
               }}
             >
               <div>
-                <div className="flex items-center justify-between pb-6 border-b border-[var(--line)]">
-                  <div className="inline-flex items-center gap-2.5">
+                <div className="flex items-center justify-between gap-2 pb-5 border-b border-[var(--line)]">
+                  <div className="inline-flex items-center gap-2 min-w-0">
                     <img
                       src={site.logoUrl || '/logo.png'}
                       alt="Matia Anchalik Rongali Bihu Sanmilani logo"
@@ -179,41 +195,48 @@ export function Navbar({
                           e.currentTarget.src = '/logo.png';
                         }
                       }}
-                      className={`h-9 w-auto object-contain shrink-0 ${
+                      className={`h-8 sm:h-9 w-auto object-contain shrink-0 ${
                         theme === 'dark'
                           ? 'drop-shadow-[0_0_6px_rgba(239,229,206,0.45)]'
                           : ''
                       }`}
                     />
-                    <span className="font-kicker text-[var(--crimson)]">
+                    <span className="font-kicker text-[var(--crimson)] truncate">
                       {site.brand[lang] || site.brand.en}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setDrawerOpen(false)}
-                    className="inline-flex items-center justify-center w-10 h-10 -mr-2 cursor-pointer"
+                    className="inline-flex items-center justify-center w-10 h-10 -mr-2 shrink-0 cursor-pointer"
                     aria-label={UI_COPY.nav.closeMenu[lang]}
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
-                <nav className="mt-8 flex flex-col gap-1">
-                  {navLinks.map((item, index) => (
-                    <a
-                      key={item.id}
-                      href={item.href}
-                      onClick={() => setDrawerOpen(false)}
-                      className="flex items-baseline justify-between py-3.5 border-b border-[var(--line)] font-editorial text-3xl hover:text-[var(--crimson)] transition-colors"
-                    >
-                      <span>{item.label[lang] || item.label.en}</span>
-                      <span className="font-kicker text-[var(--mute)] tabular-nums">
-                        0{index + 1}
-                      </span>
-                    </a>
-                  ))}
-                </nav>
+                {navLinks.length > 0 && (
+                  <nav aria-label="Mobile menu links" className="mt-6 sm:mt-8 flex flex-col gap-1">
+                    {navLinks.map((item, index) => {
+                      const isExternal = /^https?:\/\//i.test(item.href);
+                      return (
+                        <a
+                          key={item.id}
+                          href={item.href}
+                          target={isExternal ? '_blank' : undefined}
+                          rel={isExternal ? 'noopener noreferrer' : undefined}
+                          onClick={() => setDrawerOpen(false)}
+                          className="flex items-baseline justify-between gap-3 py-3 sm:py-3.5 border-b border-[var(--line)] font-editorial text-2xl sm:text-3xl hover:text-[var(--crimson)] transition-colors"
+                        >
+                          <span className="break-words">{item.label[lang] || item.label.en}</span>
+                          <span className="font-kicker text-[var(--mute)] tabular-nums shrink-0">
+                            {String(index + 1).padStart(2, '0')}
+                          </span>
+                        </a>
+                      );
+                    })}
+                  </nav>
+                )}
               </div>
 
               <div className="space-y-4 pt-6 border-t border-[var(--line)]">

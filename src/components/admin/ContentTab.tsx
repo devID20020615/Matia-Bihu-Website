@@ -16,9 +16,12 @@ import {
   CmsCustomBlockRecord,
   CmsMomentRecord,
   ContentStatus,
+  DEFAULT_STORY_YOUTUBE_EMBED,
   MotifType,
   ToneType,
+  extractYouTubeEmbedUrl,
   makeSafeId,
+  normalizeStoryMediaInput,
 } from '../../types/cms';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MediaPickerModal } from './MediaPickerModal';
@@ -212,7 +215,56 @@ export function ContentTab({ onToast }: ContentTabProps) {
                 />
               </label>
               <label className="space-y-1 text-xs">
-                <span className="text-[var(--adm-muted)]">Countdown Target ISO Date</span>
+                <span className="text-[var(--adm-muted)]">Countdown Label (English)</span>
+                <input
+                  type="text"
+                  value={siteForm.hero.countdownLabel.en}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      hero: {
+                        ...siteForm.hero,
+                        countdownLabel: { ...siteForm.hero.countdownLabel, en: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--adm-ink)]"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Countdown Label (Assamese)</span>
+                <input
+                  type="text"
+                  value={siteForm.hero.countdownLabel.as}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      hero: {
+                        ...siteForm.hero,
+                        countdownLabel: { ...siteForm.hero.countdownLabel, as: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--adm-ink)]"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Countdown Target Date &amp; Time Picker (IST +05:30)</span>
+                <input
+                  type="datetime-local"
+                  value={(siteForm.hero.countdownIso || '').slice(0, 16)}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    setSiteForm({
+                      ...siteForm,
+                      hero: { ...siteForm.hero, countdownIso: `${e.target.value}:00+05:30` },
+                    });
+                  }}
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 font-mono text-xs outline-none focus:border-[var(--adm-ink)]"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Countdown Target ISO Date String</span>
                 <input
                   type="text"
                   value={siteForm.hero.countdownIso}
@@ -222,7 +274,7 @@ export function ContentTab({ onToast }: ContentTabProps) {
                   className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 font-mono text-xs outline-none focus:border-[var(--adm-ink)]"
                 />
               </label>
-              <div className="space-y-1 text-xs">
+              <div className="md:col-span-2 space-y-1 text-xs">
                 <span className="text-[var(--adm-muted)]">Hero Background Image</span>
                 <div className="flex gap-2">
                   <input
@@ -348,8 +400,42 @@ export function ContentTab({ onToast }: ContentTabProps) {
 
           {/* Story Section & Stats */}
           <section className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-4">
-            <h3 className="text-sm font-semibold">Story & Heritage Editorial</h3>
+            <h3 className="text-sm font-semibold">Story &amp; Heritage Editorial</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Chapter Label (EN)</span>
+                <input
+                  type="text"
+                  value={siteForm.story.chapterLabel.en}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      story: {
+                        ...siteForm.story,
+                        chapterLabel: { ...siteForm.story.chapterLabel, en: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none focus:border-[var(--adm-ink)]"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Chapter Label (AS)</span>
+                <input
+                  type="text"
+                  value={siteForm.story.chapterLabel.as}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      story: {
+                        ...siteForm.story,
+                        chapterLabel: { ...siteForm.story.chapterLabel, as: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none focus:border-[var(--adm-ink)]"
+                />
+              </label>
               <label className="space-y-1 text-xs">
                 <span className="text-[var(--adm-muted)]">Lead Headline (EN)</span>
                 <textarea
@@ -442,16 +528,58 @@ export function ContentTab({ onToast }: ContentTabProps) {
               </label>
             </div>
 
-            <div className="space-y-1 text-xs">
-              <span className="text-[var(--adm-muted)]">Story Featured Plate Image</span>
-              <div className="flex gap-2">
+            <div className="space-y-3 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-[var(--adm-ink)]">
+                    Story Featured Media (Fig. 01 — YouTube URL, &lt;iframe&gt; Code, or Image)
+                  </span>
+                  <span
+                    className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
+                      extractYouTubeEmbedUrl(siteForm.story.featuredImage)
+                        ? 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400'
+                        : 'border-[var(--adm-border)] bg-[var(--adm-surface)] text-[var(--adm-muted)]'
+                    }`}
+                  >
+                    {extractYouTubeEmbedUrl(siteForm.story.featuredImage)
+                      ? 'YouTube Video (Muted Scroll Autoplay)'
+                      : 'Photograph'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSiteForm({
+                      ...siteForm,
+                      story: {
+                        ...siteForm.story,
+                        featuredImage: DEFAULT_STORY_YOUTUBE_EMBED,
+                        figCaption: {
+                          en: 'Fig. 01 — “Tomar Kotha (তোমাৰ কথা)” · Angarag Papon Mohanta Live Concert at Matia Anchalik Rongali Bihu, Goalpara',
+                          as: 'চিত্ৰ ০১ — “তোমাৰ কথা” · মাটিয়া আঞ্চলিক ৰঙালী বিহুৰ মঞ্চত অংগৰাগ পাপন মহন্তৰ লাইভ কনচাৰ্ট',
+                        },
+                      },
+                    })
+                  }
+                  className="font-mono text-[11px] text-[var(--adm-muted)] hover:text-[var(--adm-ink)] underline cursor-pointer"
+                >
+                  Use Official YouTube Video
+                </button>
+              </div>
+
+              <div className="flex flex-wrap sm:flex-nowrap gap-2">
                 <input
                   type="text"
                   value={siteForm.story.featuredImage}
-                  onChange={(e) =>
-                    setSiteForm({ ...siteForm, story: { ...siteForm.story, featuredImage: e.target.value } })
-                  }
-                  className="flex-1 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                  placeholder="Paste YouTube URL, <iframe ...> embed code, or image URL"
+                  onChange={(e) => {
+                    const normalized = normalizeStoryMediaInput(e.target.value);
+                    setSiteForm({
+                      ...siteForm,
+                      story: { ...siteForm.story, featuredImage: normalized },
+                    });
+                  }}
+                  className="flex-1 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs outline-none"
                 />
                 <button
                   type="button"
@@ -465,10 +593,50 @@ export function ContentTab({ onToast }: ContentTabProps) {
                         })),
                     })
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--adm-border)] px-3 py-2 text-xs font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
                 >
-                  <ImageIcon className="h-3.5 w-3.5" /> Pick
+                  <ImageIcon className="h-3.5 w-3.5" /> Pick Image
                 </button>
+              </div>
+              <p className="text-[11px] text-[var(--adm-muted)]">
+                Tip: Paste any YouTube link (<code className="font-mono">youtube.com/watch?v=...</code>, <code className="font-mono">youtu.be/...</code>), a full <code className="font-mono">&lt;iframe&gt;</code> embed snippet, or pick a photograph from the Media Library. YouTube videos automatically play muted when scrolled into view with full player controls.
+              </p>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Fig. 01 Caption (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.story.figCaption.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        story: {
+                          ...siteForm.story,
+                          figCaption: { ...siteForm.story.figCaption, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Fig. 01 Caption (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.story.figCaption.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        story: {
+                          ...siteForm.story,
+                          figCaption: { ...siteForm.story.figCaption, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
               </div>
             </div>
 
@@ -481,10 +649,11 @@ export function ContentTab({ onToast }: ContentTabProps) {
                     key={st.id}
                     className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-3 space-y-2"
                   >
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-1.5">
                       <input
                         type="number"
                         value={st.value}
+                        title="Numeric counter value"
                         onChange={(e) => {
                           const next = [...siteForm.story.stats];
                           next[idx] = { ...st, value: Number(e.target.value) || 0 };
@@ -495,10 +664,21 @@ export function ContentTab({ onToast }: ContentTabProps) {
                       <input
                         type="text"
                         value={st.suffix.en}
-                        placeholder="Suffix (e.g. st)"
+                        placeholder="Suffix EN"
                         onChange={(e) => {
                           const next = [...siteForm.story.stats];
-                          next[idx] = { ...st, suffix: { en: e.target.value, as: e.target.value } };
+                          next[idx] = { ...st, suffix: { ...st.suffix, en: e.target.value } };
+                          setSiteForm({ ...siteForm, story: { ...siteForm.story, stats: next } });
+                        }}
+                        className="rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2 py-1 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={st.suffix.as}
+                        placeholder="Suffix AS"
+                        onChange={(e) => {
+                          const next = [...siteForm.story.stats];
+                          next[idx] = { ...st, suffix: { ...st.suffix, as: e.target.value } };
                           setSiteForm({ ...siteForm, story: { ...siteForm.story, stats: next } });
                         }}
                         className="rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2 py-1 text-xs"
@@ -526,15 +706,558 @@ export function ContentTab({ onToast }: ContentTabProps) {
                       }}
                       className="w-full rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2 py-1 text-xs"
                     />
+                    <input
+                      type="text"
+                      value={st.detail?.en || ''}
+                      placeholder="Sub-detail (EN)"
+                      onChange={(e) => {
+                        const next = [...siteForm.story.stats];
+                        next[idx] = {
+                          ...st,
+                          detail: { ...(st.detail || { en: '', as: '' }), en: e.target.value },
+                        };
+                        setSiteForm({ ...siteForm, story: { ...siteForm.story, stats: next } });
+                      }}
+                      className="w-full rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2 py-1 text-[11px] text-[var(--adm-muted)]"
+                    />
+                    <input
+                      type="text"
+                      value={st.detail?.as || ''}
+                      placeholder="Sub-detail (AS)"
+                      onChange={(e) => {
+                        const next = [...siteForm.story.stats];
+                        next[idx] = {
+                          ...st,
+                          detail: { ...(st.detail || { en: '', as: '' }), as: e.target.value },
+                        };
+                        setSiteForm({ ...siteForm, story: { ...siteForm.story, stats: next } });
+                      }}
+                      className="w-full rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2 py-1 text-[11px] text-[var(--adm-muted)]"
+                    />
                   </div>
                 ))}
               </div>
             </div>
           </section>
 
+          {/* Chapter Headings: Artists, Moments & Committee */}
+          <section className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold">Chapter Headings (Artists, Moments &amp; Committee)</h3>
+                <p className="text-xs text-[var(--adm-muted)]">
+                  Control the bilingual kickers, section titles, italic accents, and subtitles for Chapters ii, iii, and iv.
+                </p>
+              </div>
+            </div>
+
+            {/* Chapter ii: Artists Section */}
+            <div className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-4 space-y-3">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--adm-muted)]">
+                Chapter ii · Hosted Artists Section
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Chapter Label (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.chapterLabel.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          chapterLabel: { ...siteForm.artistsSection.chapterLabel, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Chapter Label (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.chapterLabel.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          chapterLabel: { ...siteForm.artistsSection.chapterLabel, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Prefix (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.headingPrefix.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          headingPrefix: { ...siteForm.artistsSection.headingPrefix, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Prefix (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.headingPrefix.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          headingPrefix: { ...siteForm.artistsSection.headingPrefix, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Italic Accent (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.headingItalic.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          headingItalic: { ...siteForm.artistsSection.headingItalic, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Italic Accent (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.headingItalic.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          headingItalic: { ...siteForm.artistsSection.headingItalic, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Interaction Hint (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.hint.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          hint: { ...siteForm.artistsSection.hint, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Interaction Hint (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.hint.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          hint: { ...siteForm.artistsSection.hint, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Footer Row Title (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.andManyMore.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          andManyMore: { ...siteForm.artistsSection.andManyMore, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Footer Row Title (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.andManyMore.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          andManyMore: { ...siteForm.artistsSection.andManyMore, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Footer Row Note (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.andManyMoreNote.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          andManyMoreNote: { ...siteForm.artistsSection.andManyMoreNote, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Footer Row Note (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.artistsSection.andManyMoreNote.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        artistsSection: {
+                          ...siteForm.artistsSection,
+                          andManyMoreNote: { ...siteForm.artistsSection.andManyMoreNote, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Chapter iii: Moments Section */}
+            <div className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-4 space-y-3">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--adm-muted)]">
+                Chapter iii · Moments Archive &amp; Reels Section
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Chapter Label (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.momentsSection.chapterLabel.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        momentsSection: {
+                          ...siteForm.momentsSection,
+                          chapterLabel: { ...siteForm.momentsSection.chapterLabel, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Chapter Label (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.momentsSection.chapterLabel.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        momentsSection: {
+                          ...siteForm.momentsSection,
+                          chapterLabel: { ...siteForm.momentsSection.chapterLabel, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Prefix (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.momentsSection.headingPrefix.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        momentsSection: {
+                          ...siteForm.momentsSection,
+                          headingPrefix: { ...siteForm.momentsSection.headingPrefix, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Prefix (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.momentsSection.headingPrefix.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        momentsSection: {
+                          ...siteForm.momentsSection,
+                          headingPrefix: { ...siteForm.momentsSection.headingPrefix, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Italic Accent (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.momentsSection.headingItalic.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        momentsSection: {
+                          ...siteForm.momentsSection,
+                          headingItalic: { ...siteForm.momentsSection.headingItalic, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Italic Accent (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.momentsSection.headingItalic.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        momentsSection: {
+                          ...siteForm.momentsSection,
+                          headingItalic: { ...siteForm.momentsSection.headingItalic, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Stills Grid Subheading (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.momentsSection.stillsHeading.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        momentsSection: {
+                          ...siteForm.momentsSection,
+                          stillsHeading: { ...siteForm.momentsSection.stillsHeading, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Stills Grid Subheading (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.momentsSection.stillsHeading.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        momentsSection: {
+                          ...siteForm.momentsSection,
+                          stillsHeading: { ...siteForm.momentsSection.stillsHeading, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Chapter iv: Committee Section */}
+            <div className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-4 space-y-3">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--adm-muted)]">
+                Chapter iv · Organizing Committee Section
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Chapter Label (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.committeeSection.chapterLabel.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        committeeSection: {
+                          ...siteForm.committeeSection,
+                          chapterLabel: { ...siteForm.committeeSection.chapterLabel, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Chapter Label (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.committeeSection.chapterLabel.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        committeeSection: {
+                          ...siteForm.committeeSection,
+                          chapterLabel: { ...siteForm.committeeSection.chapterLabel, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Prefix (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.committeeSection.headingPrefix.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        committeeSection: {
+                          ...siteForm.committeeSection,
+                          headingPrefix: { ...siteForm.committeeSection.headingPrefix, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Prefix (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.committeeSection.headingPrefix.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        committeeSection: {
+                          ...siteForm.committeeSection,
+                          headingPrefix: { ...siteForm.committeeSection.headingPrefix, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Italic Accent (EN)</span>
+                  <input
+                    type="text"
+                    value={siteForm.committeeSection.headingItalic.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        committeeSection: {
+                          ...siteForm.committeeSection,
+                          headingItalic: { ...siteForm.committeeSection.headingItalic, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Heading Italic Accent (AS)</span>
+                  <input
+                    type="text"
+                    value={siteForm.committeeSection.headingItalic.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        committeeSection: {
+                          ...siteForm.committeeSection,
+                          headingItalic: { ...siteForm.committeeSection.headingItalic, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Committee Subtitle (EN)</span>
+                  <textarea
+                    rows={2}
+                    value={siteForm.committeeSection.subtitle.en}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        committeeSection: {
+                          ...siteForm.committeeSection,
+                          subtitle: { ...siteForm.committeeSection.subtitle, en: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="text-[var(--adm-muted)]">Committee Subtitle (AS)</span>
+                  <textarea
+                    rows={2}
+                    value={siteForm.committeeSection.subtitle.as}
+                    onChange={(e) =>
+                      setSiteForm({
+                        ...siteForm,
+                        committeeSection: {
+                          ...siteForm.committeeSection,
+                          subtitle: { ...siteForm.committeeSection.subtitle, as: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-1.5 text-xs outline-none"
+                  />
+                </label>
+              </div>
+            </div>
+          </section>
+
           {/* Footer Copy */}
           <section className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-4">
-            <h3 className="text-sm font-semibold">Footer & Brand Colophon</h3>
+            <h3 className="text-sm font-semibold">Footer &amp; Brand Colophon</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <label className="space-y-1 text-xs">
                 <span className="text-[var(--adm-muted)]">Site Brand Name (EN)</span>
@@ -569,6 +1292,184 @@ export function ContentTab({ onToast }: ContentTabProps) {
                 />
               </label>
               <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Kicker (AS)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.kicker.as}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: { ...siteForm.footer, kicker: { ...siteForm.footer.kicker, as: e.target.value } },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Heading Prefix (EN)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.headingPrefix.en}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: {
+                        ...siteForm.footer,
+                        headingPrefix: { ...siteForm.footer.headingPrefix, en: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Heading Prefix (AS)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.headingPrefix.as}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: {
+                        ...siteForm.footer,
+                        headingPrefix: { ...siteForm.footer.headingPrefix, as: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Heading Italic (EN)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.headingItalic.en}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: {
+                        ...siteForm.footer,
+                        headingItalic: { ...siteForm.footer.headingItalic, en: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Heading Italic (AS)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.headingItalic.as}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: {
+                        ...siteForm.footer,
+                        headingItalic: { ...siteForm.footer.headingItalic, as: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Heading Suffix (EN)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.headingSuffix.en}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: {
+                        ...siteForm.footer,
+                        headingSuffix: { ...siteForm.footer.headingSuffix, en: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Heading Suffix (AS)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.headingSuffix.as}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: {
+                        ...siteForm.footer,
+                        headingSuffix: { ...siteForm.footer.headingSuffix, as: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Place Label (EN)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.place.en}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: { ...siteForm.footer, place: { ...siteForm.footer.place, en: e.target.value } },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Place Label (AS)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.place.as}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: { ...siteForm.footer, place: { ...siteForm.footer.place, as: e.target.value } },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Established Label (EN)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.established.en}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: {
+                        ...siteForm.footer,
+                        established: { ...siteForm.footer.established, en: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Established Label (AS)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.established.as}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: {
+                        ...siteForm.footer,
+                        established: { ...siteForm.footer.established, as: e.target.value },
+                      },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
                 <span className="text-[var(--adm-muted)]">Footer Copyright (EN)</span>
                 <input
                   type="text"
@@ -582,12 +1483,26 @@ export function ContentTab({ onToast }: ContentTabProps) {
                   className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
                 />
               </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-[var(--adm-muted)]">Footer Copyright (AS)</span>
+                <input
+                  type="text"
+                  value={siteForm.footer.copyright.as}
+                  onChange={(e) =>
+                    setSiteForm({
+                      ...siteForm,
+                      footer: { ...siteForm.footer, copyright: { ...siteForm.footer.copyright, as: e.target.value } },
+                    })
+                  }
+                  className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs outline-none"
+                />
+              </label>
             </div>
             <div className="flex justify-end">
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => void handleSaveSiteDraft('Updated Core & Footer copy')}
+                onClick={() => void handleSaveSiteDraft('Updated Core, Chapters & Footer copy')}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--adm-accent)] px-4 py-2 text-xs font-medium text-[var(--adm-accent-fg)] hover:opacity-90 cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" /> Save Core Copy to Draft
@@ -1884,6 +2799,21 @@ export function ContentTab({ onToast }: ContentTabProps) {
               />
               <input
                 type="text"
+                placeholder="Action Link Label (AS)"
+                value={siteForm.announcementBar.linkLabel.as}
+                onChange={(e) =>
+                  setSiteForm({
+                    ...siteForm,
+                    announcementBar: {
+                      ...siteForm.announcementBar,
+                      linkLabel: { ...siteForm.announcementBar.linkLabel, as: e.target.value },
+                    },
+                  })
+                }
+                className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
                 placeholder="Action Link URL (#contact or https://...)"
                 value={siteForm.announcementBar.linkUrl}
                 onChange={(e) =>
@@ -1892,7 +2822,7 @@ export function ContentTab({ onToast }: ContentTabProps) {
                     announcementBar: { ...siteForm.announcementBar, linkUrl: e.target.value },
                   })
                 }
-                className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs"
+                className="md:col-span-2 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs"
               />
             </div>
           </section>
@@ -1920,6 +2850,36 @@ export function ContentTab({ onToast }: ContentTabProps) {
               </label>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <input
+                type="text"
+                placeholder="Popup Kicker (EN)"
+                value={siteForm.promoPopup.kicker.en}
+                onChange={(e) =>
+                  setSiteForm({
+                    ...siteForm,
+                    promoPopup: {
+                      ...siteForm.promoPopup,
+                      kicker: { ...siteForm.promoPopup.kicker, en: e.target.value },
+                    },
+                  })
+                }
+                className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                placeholder="Popup Kicker (AS)"
+                value={siteForm.promoPopup.kicker.as}
+                onChange={(e) =>
+                  setSiteForm({
+                    ...siteForm,
+                    promoPopup: {
+                      ...siteForm.promoPopup,
+                      kicker: { ...siteForm.promoPopup.kicker, as: e.target.value },
+                    },
+                  })
+                }
+                className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs"
+              />
               <input
                 type="text"
                 placeholder="Popup Title (EN)"
@@ -1997,6 +2957,21 @@ export function ContentTab({ onToast }: ContentTabProps) {
               />
               <input
                 type="text"
+                placeholder="CTA Button Label (AS)"
+                value={siteForm.promoPopup.ctaLabel.as}
+                onChange={(e) =>
+                  setSiteForm({
+                    ...siteForm,
+                    promoPopup: {
+                      ...siteForm.promoPopup,
+                      ctaLabel: { ...siteForm.promoPopup.ctaLabel, as: e.target.value },
+                    },
+                  })
+                }
+                className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
                 placeholder="CTA URL"
                 value={siteForm.promoPopup.ctaUrl}
                 onChange={(e) =>
@@ -2005,7 +2980,7 @@ export function ContentTab({ onToast }: ContentTabProps) {
                     promoPopup: { ...siteForm.promoPopup, ctaUrl: e.target.value },
                   })
                 }
-                className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs"
+                className="md:col-span-2 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-3 py-2 text-xs"
               />
             </div>
 

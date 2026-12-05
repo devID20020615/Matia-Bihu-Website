@@ -1,6 +1,12 @@
-import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, Globe, Link2, Plus, Save, Trash2 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
-import { NavItemConfig, makeSafeId } from '../../types/cms';
+import {
+  NavItemConfig,
+  getLinkedNavItemsForSection,
+  getTargetSectionKeysForNavItem,
+  isNavItemEffectivelyVisible,
+  makeSafeId,
+} from '../../types/cms';
 
 interface LayoutTabProps {
   onToast: (msg: string) => void;
@@ -8,9 +14,12 @@ interface LayoutTabProps {
 
 export function LayoutTab({ onToast }: LayoutTabProps) {
   const {
+    publishedSite,
     workingDraft: siteForm,
     setWorkingDraft: setSiteForm,
     saveDraftSite,
+    publishDraftSite,
+    canPublish,
     saving,
   } = useCms();
 
@@ -29,9 +38,32 @@ export function LayoutTab({ onToast }: LayoutTabProps) {
   };
 
   const toggleSection = (id: string) => {
+    const targetSec = siteForm.sections.find((s) => s.id === id);
+    if (!targetSec) return;
+    const nextVisible = !targetSec.visible;
+
+    const nextSections = siteForm.sections.map((s) =>
+      s.id === id ? { ...s, visible: nextVisible } : s
+    );
+
+    // When re-enabling a section, ensure its linked navigation item is also enabled
+    // so both the section and its header/mobile link are restored together.
+    let nextNavigation = siteForm.navigation;
+    if (nextVisible) {
+      const linkedIds = new Set(
+        getLinkedNavItemsForSection(siteForm, targetSec.key).map((n) => n.id)
+      );
+      if (linkedIds.size > 0) {
+        nextNavigation = siteForm.navigation.map((n) =>
+          linkedIds.has(n.id) ? { ...n, visible: true } : n
+        );
+      }
+    }
+
     setSiteForm({
       ...siteForm,
-      sections: siteForm.sections.map((s) => (s.id === id ? { ...s, visible: !s.visible } : s)),
+      sections: nextSections,
+      navigation: nextNavigation,
     });
   };
 
@@ -56,32 +88,57 @@ export function LayoutTab({ onToast }: LayoutTabProps) {
         <div>
           <h2 className="text-lg font-semibold tracking-tight">Pages, Sections & Navigation</h2>
           <p className="text-xs text-[var(--adm-muted)]">
-            Control which homepage chapters are visible, reorder their vertical flow, and manage top navigation links.
+            Control which homepage chapters are visible, reorder their vertical flow, and manage top navigation links. Hiding a section automatically hides its link from desktop and mobile menus.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={async () => {
-            try {
-              await saveDraftSite(siteForm, 'Updated homepage section order and navigation menu', 'layout');
-              onToast('Layout & navigation saved to Draft.');
-            } catch (err) {
-              onToast(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save layout.');
-            }
-          }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--adm-accent)] px-4 py-2 text-xs font-medium text-[var(--adm-accent-fg)] hover:opacity-90 cursor-pointer disabled:opacity-50"
-        >
-          <Save className="h-3.5 w-3.5" /> Save Layout to Draft
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={async () => {
+              try {
+                await saveDraftSite(siteForm, 'Updated homepage section order and navigation menu', 'layout');
+                onToast('Layout & navigation saved to Draft.');
+              } catch (err) {
+                onToast(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save layout.');
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3.5 py-2 text-xs font-medium text-[var(--adm-text)] hover:bg-[var(--adm-surface-2)] cursor-pointer disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" /> Save Layout to Draft
+          </button>
+
+          {canPublish && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={async () => {
+                try {
+                  await publishDraftSite(
+                    'Published homepage section visibility & navigation layout',
+                    siteForm
+                  );
+                  onToast('Section visibility & navigation published live to the website.');
+                } catch (err) {
+                  onToast(
+                    err instanceof Error ? `Publish failed: ${err.message}` : 'Failed to publish layout.'
+                  );
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--adm-accent)] px-4 py-2 text-xs font-medium text-[var(--adm-accent-fg)] hover:opacity-90 cursor-pointer disabled:opacity-50"
+            >
+              <Globe className="h-3.5 w-3.5" /> Save & Publish Live
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Homepage Sections */}
-      <section className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-3">
+      <section className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-4 sm:p-5 space-y-3">
         <div>
           <h3 className="text-sm font-semibold">Homepage Sections Order & Visibility</h3>
           <p className="text-xs text-[var(--adm-muted)]">
-            Toggle any section off to hide it from visitors without deleting its content. Visible chapters auto-number sequentially (i., ii., iii., iv...).
+            Toggle any section off to hide both the section and its desktop/mobile navigation link without deleting content. Visible chapters auto-number sequentially (i., ii., iii., iv...).
           </p>
         </div>
 
@@ -108,14 +165,22 @@ export function LayoutTab({ onToast }: LayoutTabProps) {
                 }
               }
 
+              const linkedNavItems = getLinkedNavItemsForSection(siteForm, sec.key);
+              const liveSection = publishedSite.sections.find((s) => s.key === sec.key);
+              const liveVisible = liveSection ? Boolean(liveSection.visible) : true;
+              const isPendingPublish = liveVisible !== sec.visible;
+
               return (
-                <div key={sec.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-xs text-[var(--adm-muted)] tabular-nums w-6">
+                <div
+                  key={sec.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 sm:px-4 py-3"
+                >
+                  <div className="flex items-start sm:items-center gap-3 min-w-0">
+                    <span className="font-mono text-xs text-[var(--adm-muted)] tabular-nums w-6 pt-0.5 sm:pt-0 shrink-0">
                       {String(idx + 1).padStart(2, '0')}
                     </span>
-                    <div>
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <p className={`text-sm font-medium ${!sec.visible ? 'line-through opacity-50' : ''}`}>
                           {sec.label}
                         </p>
@@ -124,14 +189,45 @@ export function LayoutTab({ onToast }: LayoutTabProps) {
                             Chapter {chapterBadge}
                           </span>
                         )}
+                        {isPendingPublish && (
+                          <span className="rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                            Draft differs from Live ({liveVisible ? 'Live: On' : 'Live: Off'})
+                          </span>
+                        )}
                       </div>
-                      <p className="font-mono text-[10px] text-[var(--adm-muted)] uppercase">
-                        key: {sec.key}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <p className="font-mono text-[10px] text-[var(--adm-muted)] uppercase">
+                          key: {sec.key}
+                        </p>
+                        {linkedNavItems.map((navItem) => {
+                          const effectiveNavVis = isNavItemEffectivelyVisible(siteForm, navItem);
+                          return (
+                            <span
+                              key={navItem.id}
+                              className={`inline-flex items-center gap-1 text-[10px] ${
+                                effectiveNavVis
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-[var(--adm-muted)]'
+                              }`}
+                            >
+                              <Link2 className="h-3 w-3" />
+                              <span>
+                                Nav: {navItem.label.en} ({navItem.href}){' '}
+                                {effectiveNavVis ? '· Shown in Header & Mobile' : '· Auto-hidden in Header & Mobile'}
+                              </span>
+                            </span>
+                          );
+                        })}
+                        {sec.key === 'footer' && !sec.visible && (
+                          <span className="text-[10px] text-[var(--adm-muted)]">
+                            (Contact hero hidden; copyright bar & Admin link remain accessible)
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                     <button
                       type="button"
                       onClick={() => toggleSection(sec.id)}
@@ -148,6 +244,7 @@ export function LayoutTab({ onToast }: LayoutTabProps) {
                       type="button"
                       onClick={() => moveSection(idx, -1)}
                       disabled={idx === 0}
+                      aria-label={`Move ${sec.label} up`}
                       className="rounded-md p-1.5 text-[var(--adm-muted)] hover:bg-[var(--adm-surface-2)] disabled:opacity-30 cursor-pointer"
                     >
                       <ArrowUp className="h-3.5 w-3.5" />
@@ -156,6 +253,7 @@ export function LayoutTab({ onToast }: LayoutTabProps) {
                       type="button"
                       onClick={() => moveSection(idx, 1)}
                       disabled={idx === sortedSections.length - 1}
+                      aria-label={`Move ${sec.label} down`}
                       className="rounded-md p-1.5 text-[var(--adm-muted)] hover:bg-[var(--adm-surface-2)] disabled:opacity-30 cursor-pointer"
                     >
                       <ArrowDown className="h-3.5 w-3.5" />
@@ -169,12 +267,12 @@ export function LayoutTab({ onToast }: LayoutTabProps) {
       </section>
 
       {/* Navigation Bar Links */}
-      <section className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-5 space-y-4">
-        <div className="flex items-center justify-between">
+      <section className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold">Top Navigation Menu</h3>
             <p className="text-xs text-[var(--adm-muted)]">
-              Edit bilingual labels, anchor targets (#about, #artists, #moments, #team, #contact), or external links.
+              Edit bilingual labels, anchor targets (#about, #artists, #moments, #team, #contact), or external links. Links pointing to hidden sections automatically hide from desktop and mobile navigation.
             </p>
           </div>
           <button
@@ -200,71 +298,98 @@ export function LayoutTab({ onToast }: LayoutTabProps) {
         </div>
 
         <div className="space-y-2.5">
-          {siteForm.navigation.map((item, idx) => (
-            <div
-              key={item.id}
-              className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-3"
-            >
-              <input
-                type="text"
-                value={item.label.en}
-                onChange={(e) => updateNav(idx, { label: { ...item.label, en: e.target.value } })}
-                placeholder="Label (EN)"
-                className="md:col-span-3 rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2.5 py-1.5 text-xs"
-              />
-              <input
-                type="text"
-                value={item.label.as}
-                onChange={(e) => updateNav(idx, { label: { ...item.label, as: e.target.value } })}
-                placeholder="Label (AS)"
-                className="md:col-span-3 rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2.5 py-1.5 text-xs"
-              />
-              <input
-                type="text"
-                value={item.href}
-                onChange={(e) => updateNav(idx, { href: e.target.value })}
-                placeholder="#about or https://..."
-                className="md:col-span-3 rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2.5 py-1.5 font-mono text-xs"
-              />
-              <div className="md:col-span-3 flex items-center justify-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => updateNav(idx, { visible: !item.visible })}
-                  className="rounded-md p-1.5 text-[var(--adm-muted)] hover:bg-[var(--adm-surface-2)] cursor-pointer"
-                >
-                  {item.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => moveNav(idx, -1)}
-                  disabled={idx === 0}
-                  className="rounded-md p-1.5 text-[var(--adm-muted)] disabled:opacity-30 cursor-pointer"
-                >
-                  <ArrowUp className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => moveNav(idx, 1)}
-                  disabled={idx === siteForm.navigation.length - 1}
-                  className="rounded-md p-1.5 text-[var(--adm-muted)] disabled:opacity-30 cursor-pointer"
-                >
-                  <ArrowDown className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSiteForm({
-                      ...siteForm,
-                      navigation: siteForm.navigation.filter((_, i) => i !== idx),
-                    })
-                  }
-                  className="rounded-md p-1.5 text-[var(--adm-muted)] hover:bg-red-500/10 hover:text-red-600 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+          {siteForm.navigation.map((item, idx) => {
+            const targetKeys = getTargetSectionKeysForNavItem(item);
+            const effectiveVisible = isNavItemEffectivelyVisible(siteForm, item);
+            const autoHiddenBySection = item.visible && targetKeys.length > 0 && !effectiveVisible;
+
+            return (
+              <div
+                key={item.id}
+                className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-3 space-y-2"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+                  <input
+                    type="text"
+                    value={item.label.en}
+                    onChange={(e) => updateNav(idx, { label: { ...item.label, en: e.target.value } })}
+                    placeholder="Label (EN)"
+                    className="md:col-span-3 rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={item.label.as}
+                    onChange={(e) => updateNav(idx, { label: { ...item.label, as: e.target.value } })}
+                    placeholder="Label (AS)"
+                    className="md:col-span-3 rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={item.href}
+                    onChange={(e) => updateNav(idx, { href: e.target.value })}
+                    placeholder="#about or https://..."
+                    className="md:col-span-3 rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2.5 py-1.5 font-mono text-xs"
+                  />
+                  <div className="md:col-span-3 flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => updateNav(idx, { visible: !item.visible })}
+                      title={item.visible ? 'Link enabled' : 'Link disabled'}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs cursor-pointer ${
+                        effectiveVisible
+                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                          : 'border-[var(--adm-border)] text-[var(--adm-muted)]'
+                      }`}
+                    >
+                      {effectiveVisible ? (
+                        <Eye className="h-3.5 w-3.5" />
+                      ) : (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      )}
+                      <span>{effectiveVisible ? 'Shown' : 'Hidden'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveNav(idx, -1)}
+                      disabled={idx === 0}
+                      aria-label={`Move ${item.label.en} up`}
+                      className="rounded-md p-1.5 text-[var(--adm-muted)] disabled:opacity-30 cursor-pointer"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveNav(idx, 1)}
+                      disabled={idx === siteForm.navigation.length - 1}
+                      aria-label={`Move ${item.label.en} down`}
+                      className="rounded-md p-1.5 text-[var(--adm-muted)] disabled:opacity-30 cursor-pointer"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSiteForm({
+                          ...siteForm,
+                          navigation: siteForm.navigation.filter((_, i) => i !== idx),
+                        })
+                      }
+                      aria-label={`Delete ${item.label.en}`}
+                      className="rounded-md p-1.5 text-[var(--adm-muted)] hover:bg-red-500/10 hover:text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {autoHiddenBySection && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                    Auto-hidden in desktop and mobile navigation because target section ({targetKeys.join(' / ')}) is currently turned off above.
+                  </p>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>

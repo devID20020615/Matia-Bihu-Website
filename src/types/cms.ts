@@ -1,6 +1,7 @@
 import {
   ARTISTS,
   COMMITTEE,
+  DEFAULT_STORY_YOUTUBE_EMBED,
   IMAGES,
   INSTAGRAM_REELS,
   LocalizedText,
@@ -10,6 +11,68 @@ import {
   STATS,
   UI_COPY,
 } from '../data/festivalData';
+
+export { DEFAULT_STORY_YOUTUBE_EMBED };
+
+export function extractYouTubeEmbedUrl(rawInput: string | undefined | null): string | null {
+  if (!rawInput || typeof rawInput !== 'string') return null;
+  let candidate = rawInput.trim();
+  if (!candidate) return null;
+
+  // 1. If the user pasted one or more <iframe ... src="..."> tags, extract the first src attribute
+  const iframeSrcMatch = candidate.match(/<iframe[^>]*\bsrc=["']([^"']+)["']/i);
+  if (iframeSrcMatch && iframeSrcMatch[1]) {
+    candidate = iframeSrcMatch[1].trim().replace(/&amp;/g, '&');
+  }
+
+  // 2. Check if candidate is already a YouTube embed URL
+  const embedMatch = candidate.match(
+    /^https?:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/([a-zA-Z0-9_-]{6,})(?:\?([^\s"'<>]*))?/i
+  );
+  if (embedMatch) {
+    const videoId = embedMatch[1];
+    const query = embedMatch[2] ? `?${embedMatch[2]}` : '';
+    return `https://www.youtube.com/embed/${videoId}${query}`;
+  }
+
+  // 3. Check standard youtube.com/watch?v=...
+  try {
+    if (/^https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\//i.test(candidate)) {
+      const urlObj = new URL(candidate);
+      let videoId = '';
+      if (urlObj.hostname.includes('youtu.be')) {
+        videoId = urlObj.pathname.replace(/^\/+/, '').split('/')[0] || '';
+      } else if (urlObj.pathname.startsWith('/watch')) {
+        videoId = urlObj.searchParams.get('v') || '';
+      } else if (
+        urlObj.pathname.startsWith('/shorts/') ||
+        urlObj.pathname.startsWith('/live/') ||
+        urlObj.pathname.startsWith('/embed/')
+      ) {
+        const parts = urlObj.pathname.split('/').filter(Boolean);
+        videoId = parts[1] || '';
+      }
+      if (videoId && /^[a-zA-Z0-9_-]{6,}$/.test(videoId)) {
+        const si = urlObj.searchParams.get('si');
+        return `https://www.youtube.com/embed/${videoId}${si ? `?si=${encodeURIComponent(si)}` : ''}`;
+      }
+    }
+  } catch {
+    // Not a valid URL
+  }
+
+  return null;
+}
+
+export function normalizeStoryMediaInput(rawInput: string): string {
+  const yt = extractYouTubeEmbedUrl(rawInput);
+  if (yt) return yt;
+  const iframeSrcMatch = rawInput.match(/<iframe[^>]*\bsrc=["']([^"']+)["']/i);
+  if (iframeSrcMatch && iframeSrcMatch[1]) {
+    return iframeSrcMatch[1].trim().replace(/&amp;/g, '&');
+  }
+  return rawInput;
+}
 
 export type ContentStatus = 'published' | 'draft' | 'archived';
 export type AdminRole = 'super_admin' | 'admin' | 'editor';
@@ -354,7 +417,7 @@ export function getDefaultSiteState(): SiteStateData {
       leadStart: { ...UI_COPY.story.leadStart },
       leadItalic: { ...UI_COPY.story.leadItalic },
       secondaryNote: { ...UI_COPY.story.secondaryNote },
-      featuredImage: IMAGES.mainStageCrowd,
+      featuredImage: DEFAULT_STORY_YOUTUBE_EMBED,
       figCaption: { ...UI_COPY.story.figCaption },
       stats: STATS.map((s, idx) => ({
         id: `stat-${idx + 1}`,
@@ -582,3 +645,120 @@ export function makeSafeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}-${Date.now().toString(36)}-${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
 }
+
+export interface VisibilityResolutionOptions {
+  customBlocksCount?: number;
+}
+
+export const SECTION_ANCHOR_MAP: Record<SectionKey, string> = {
+  hero: '#hero',
+  story: '#about',
+  artists: '#artists',
+  reels: '#moments',
+  moments: '#moments',
+  custom_blocks: '#notices',
+  committee: '#team',
+  faq: '#faq',
+  footer: '#contact',
+};
+
+/**
+ * Maps a navigation link's href/id to the CMS section key(s) it targets.
+ * Returns an empty array for external links or non-section URLs.
+ */
+export function getTargetSectionKeysForNavItem(
+  item: Pick<NavItemConfig, 'href' | 'id'>
+): SectionKey[] {
+  const rawHref = (item.href || '').trim().toLowerCase();
+  const hashMatch = rawHref.match(/^(?:\/)?#([a-z0-9_-]+)$/i);
+  const hash = hashMatch ? `#${hashMatch[1].toLowerCase()}` : '';
+
+  if (hash === '#hero') return ['hero'];
+  if (hash === '#about' || hash === '#story') return ['story'];
+  if (hash === '#artists' || hash === '#roster') return ['artists'];
+  if (hash === '#moments' || hash === '#reels' || hash === '#archive' || hash === '#gallery') {
+    return ['moments', 'reels'];
+  }
+  if (hash === '#team' || hash === '#committee') return ['committee'];
+  if (hash === '#contact' || hash === '#footer') return ['footer'];
+  if (hash === '#faq' || hash === '#questions') return ['faq'];
+  if (hash === '#notices' || hash === '#blocks' || hash === '#announcements') {
+    return ['custom_blocks'];
+  }
+
+  // Fallback to canonical default nav item IDs if href is still an in-page hash
+  if (rawHref.startsWith('#') || rawHref.startsWith('/#')) {
+    if (item.id === 'nav-story') return ['story'];
+    if (item.id === 'nav-artists') return ['artists'];
+    if (item.id === 'nav-moments') return ['moments', 'reels'];
+    if (item.id === 'nav-committee') return ['committee'];
+    if (item.id === 'nav-contact') return ['footer'];
+  }
+
+  return [];
+}
+
+/**
+ * Single source of truth for whether a given homepage section key is enabled
+ * and has renderable content on the website.
+ */
+export function isSectionEffectivelyVisible(
+  site: SiteStateData,
+  key: SectionKey,
+  options?: VisibilityResolutionOptions
+): boolean {
+  const sec = site.sections.find((s) => s.key === key);
+  const flagVisible = sec ? Boolean(sec.visible) : true;
+  if (!flagVisible) return false;
+
+  if (key === 'faq') {
+    const visibleFaqs = (site.footer.faq?.items || []).filter((i) => i.visible !== false);
+    return visibleFaqs.length > 0;
+  }
+
+  if (key === 'custom_blocks' && typeof options?.customBlocksCount === 'number') {
+    return options.customBlocksCount > 0;
+  }
+
+  return true;
+}
+
+/**
+ * Single source of truth for whether a navigation item should be displayed
+ * in the Desktop Navbar and Mobile Hamburger Drawer.
+ * A nav link is visible iff:
+ * 1. The nav item itself is marked visible, AND
+ * 2. If it targets a homepage section, at least one mapped target section is effectively visible.
+ */
+export function isNavItemEffectivelyVisible(
+  site: SiteStateData,
+  item: NavItemConfig,
+  options?: VisibilityResolutionOptions
+): boolean {
+  if (!item.visible) return false;
+  const targetKeys = getTargetSectionKeysForNavItem(item);
+  if (targetKeys.length === 0) return true;
+  return targetKeys.some((key) => isSectionEffectivelyVisible(site, key, options));
+}
+
+/**
+ * Returns the ordered list of navigation links that are both enabled and
+ * point to currently visible sections. Used identically by Desktop and Mobile nav.
+ */
+export function getEffectiveNavigationLinks(
+  site: SiteStateData,
+  options?: VisibilityResolutionOptions
+): NavItemConfig[] {
+  return site.navigation.filter((item) => isNavItemEffectivelyVisible(site, item, options));
+}
+
+/**
+ * Returns all navigation items linked to a specific section key (for CMS badges & sync).
+ */
+export function getLinkedNavItemsForSection(
+  site: SiteStateData,
+  key: SectionKey
+): NavItemConfig[] {
+  return site.navigation.filter((item) => getTargetSectionKeysForNavItem(item).includes(key));
+}
+

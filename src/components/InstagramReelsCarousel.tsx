@@ -52,7 +52,8 @@ export function InstagramReelsCarousel({
   const scrollByCard = (direction: 'prev' | 'next') => {
     const el = railRef.current;
     if (!el) return;
-    const distance = 346;
+    const firstCard = el.firstElementChild as HTMLElement | null;
+    const distance = (firstCard ? firstCard.getBoundingClientRect().width : 326) + 20;
     el.scrollBy({
       left: direction === 'next' ? distance : -distance,
       behavior: 'smooth',
@@ -153,10 +154,10 @@ export function InstagramReelsCarousel({
             return (
               <article
                 key={reel.id}
-                className="group snap-start shrink-0 w-[326px] rounded-2xl flex flex-col border border-[var(--line)] bg-[var(--bg)] shadow-[0_12px_28px_-16px_rgba(28,16,12,0.28)] dark:shadow-[0_12px_28px_-14px_rgba(0,0,0,0.65)] overflow-hidden transition-[border-color,transform] duration-200 hover:border-[var(--crimson)]/60 hover:-translate-y-0.5"
+                className="group snap-start shrink-0 w-[min(326px,calc(100vw-2.25rem))] rounded-2xl flex flex-col border border-[var(--line)] bg-[var(--bg)] shadow-[0_12px_28px_-16px_rgba(28,16,12,0.28)] dark:shadow-[0_12px_28px_-14px_rgba(0,0,0,0.65)] overflow-hidden transition-[border-color,transform] duration-200 hover:border-[var(--crimson)]/60 hover:-translate-y-0.5"
               >
-                {/* Cropped, Scrollbar-Free Live Video Window (326px × 378px) */}
-                <div className="relative w-[326px] h-[378px] bg-[#0b0605] overflow-hidden">
+                {/* Cropped, Scrollbar-Free Live Video Window (up to 326px × 378px) */}
+                <div className="relative w-full h-[378px] bg-[#0b0605] overflow-hidden">
                   <div
                     className={`absolute inset-0 transition-opacity duration-500 ${
                       isLoaded && embedUrl ? 'opacity-0 pointer-events-none' : 'opacity-100'
@@ -202,7 +203,7 @@ export function InstagramReelsCarousel({
                       onLoad={() =>
                         setLoadedFrames((prev) => ({ ...prev, [reel.id]: true }))
                       }
-                      className="absolute left-0 -top-[56px] w-[326px] h-[640px] border-0 overflow-hidden z-[5] bg-transparent"
+                      className="absolute left-1/2 -translate-x-1/2 -top-[56px] w-[326px] max-w-full h-[640px] border-0 overflow-hidden z-[5] bg-transparent"
                     />
                   )}
                 </div>

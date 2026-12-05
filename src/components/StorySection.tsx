@@ -1,8 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useInView, useReducedMotion } from 'motion/react';
 import { Language, UI_COPY, formatNumberForLang } from '../data/festivalData';
-import { SiteStateData } from '../types/cms';
+import { SiteStateData, extractYouTubeEmbedUrl } from '../types/cms';
 import { CulturalArchivalPlate, JaapiMedallion } from './AssameseAnimations';
+
+function buildYouTubePlayerSrc(baseEmbedUrl: string, shouldAutoplay: boolean): string {
+  try {
+    const url = new URL(baseEmbedUrl);
+    url.searchParams.set('controls', '1');
+    url.searchParams.set('playsinline', '1');
+    url.searchParams.set('rel', '0');
+    url.searchParams.set('modestbranding', '1');
+    if (shouldAutoplay) {
+      url.searchParams.set('autoplay', '1');
+      url.searchParams.set('mute', '1');
+    }
+    return url.toString();
+  } catch {
+    const sep = baseEmbedUrl.includes('?') ? '&' : '?';
+    return shouldAutoplay
+      ? `${baseEmbedUrl}${sep}autoplay=1&mute=1&controls=1&playsinline=1&rel=0`
+      : `${baseEmbedUrl}${sep}controls=1&playsinline=1&rel=0`;
+  }
+}
 
 function AnimatedCounter({
   target,
@@ -76,15 +96,27 @@ export function StorySection({
 }) {
   const prefersReduced = useReducedMotion();
   const [imgFailed, setImgFailed] = useState(false);
+  const figureRef = useRef<HTMLElement>(null);
+  const figureInView = useInView(figureRef, { once: true, amount: 0.25 });
 
   useEffect(() => {
     setImgFailed(false);
   }, [site.story.featuredImage]);
 
+  const youtubeEmbedBase = useMemo(
+    () => extractYouTubeEmbedUrl(site.story.featuredImage),
+    [site.story.featuredImage]
+  );
+
+  const youtubeIframeSrc = useMemo(() => {
+    if (!youtubeEmbedBase) return null;
+    return buildYouTubePlayerSrc(youtubeEmbedBase, figureInView);
+  }, [youtubeEmbedBase, figureInView]);
+
   return (
     <section
       id="about"
-      className="max-w-[1440px] mx-auto px-[4vw] py-[clamp(72px,9vw,140px)] grid grid-cols-1 lg:grid-cols-[1fr_4fr] gap-10 lg:gap-[3vw]"
+      className="max-w-[1440px] mx-auto px-[4vw] py-[clamp(72px,9vw,140px)] border-t border-[var(--line)] first:border-t-0 grid grid-cols-1 lg:grid-cols-[1fr_4fr] gap-10 lg:gap-[3vw]"
     >
       {/* Sticky Chapter Rail with Scroll-Linked Jaapi Medallion */}
       <div className="lg:sticky lg:top-24 self-start flex lg:flex-col items-center lg:items-start justify-between gap-4 text-[var(--mute)]">
@@ -160,8 +192,9 @@ export function StorySection({
           ))}
         </motion.div>
 
-        {/* Fig. 01 Main Stage Photograph */}
+        {/* Fig. 01 Main Stage Video Embed or Photograph */}
         <motion.figure
+          ref={figureRef}
           initial={prefersReduced ? false : { opacity: 0, y: 28 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.2 }}
@@ -169,7 +202,17 @@ export function StorySection({
           className="mt-14"
         >
           <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--surface)] border border-[var(--line)]">
-            {!imgFailed && site.story.featuredImage ? (
+            {youtubeIframeSrc ? (
+              <iframe
+                key={figureInView ? 'yt-autoplay' : 'yt-idle'}
+                src={youtubeIframeSrc}
+                title="YouTube video player"
+                className="w-full h-full border-0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allowFullScreen
+              />
+            ) : !imgFailed && site.story.featuredImage ? (
               <img
                 src={site.story.featuredImage}
                 alt="Bihu dancers and dholiyas performing on the Matia open-air stage"

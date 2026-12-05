@@ -384,7 +384,7 @@ service cloud.firestore {
         ])
         && (
           isAdminOrHigher() ||
-          (isActiveStaff() && incoming().status == 'draft' && existing().status == 'draft')
+          (isActiveStaff() && incoming().status == 'draft')
         );
 
       allow delete: if isVerified() && isValidId(itemId) && isAdminOrHigher();
@@ -415,7 +415,7 @@ service cloud.firestore {
         ])
         && (
           isAdminOrHigher() ||
-          (isActiveStaff() && incoming().status == 'draft' && existing().status == 'draft')
+          (isActiveStaff() && incoming().status == 'draft')
         );
 
       allow delete: if isVerified() && isValidId(itemId) && isAdminOrHigher();
@@ -446,7 +446,7 @@ service cloud.firestore {
         ])
         && (
           isAdminOrHigher() ||
-          (isActiveStaff() && incoming().status == 'draft' && existing().status == 'draft')
+          (isActiveStaff() && incoming().status == 'draft')
         );
 
       allow delete: if isVerified() && isValidId(itemId) && isAdminOrHigher();
@@ -476,7 +476,7 @@ service cloud.firestore {
         ])
         && (
           isAdminOrHigher() ||
-          (isActiveStaff() && incoming().status == 'draft' && existing().status == 'draft')
+          (isActiveStaff() && incoming().status == 'draft')
         );
 
       allow delete: if isVerified() && isValidId(itemId) && isAdminOrHigher();
@@ -507,7 +507,7 @@ service cloud.firestore {
         ])
         && (
           isAdminOrHigher() ||
-          (isActiveStaff() && incoming().status == 'draft' && existing().status == 'draft')
+          (isActiveStaff() && incoming().status == 'draft')
         );
 
       allow delete: if isVerified() && isValidId(itemId) && isAdminOrHigher();
