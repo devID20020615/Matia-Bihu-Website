@@ -382,6 +382,49 @@ function PublicSiteView({
   );
 }
 
+const ADMIN_ROUTE_PREFIXES = [
+  '/admin',
+  '/login',
+  '/cms',
+  '/invite',
+  '/accept-invite',
+  '/reset-password',
+];
+
+function isAdminOrAuthRoute(loc: Pick<Location, 'pathname' | 'search' | 'hash'>): boolean {
+  const normalizedPath = (loc.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  const matchesPath = ADMIN_ROUTE_PREFIXES.some(
+    (prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`)
+  );
+  if (matchesPath) return true;
+
+  const normalizedHash = (loc.hash || '').toLowerCase();
+  const hashRoute = normalizedHash.split('?')[0].replace(/^#\/?/, '/').replace(/\/+$/, '') || '/';
+  const matchesHash = ADMIN_ROUTE_PREFIXES.some(
+    (prefix) => hashRoute === prefix || hashRoute.startsWith(`${prefix}/`)
+  );
+  if (matchesHash) return true;
+
+  const searchStr = loc.search || (normalizedHash.includes('?') ? normalizedHash.slice(normalizedHash.indexOf('?')) : '');
+  if (searchStr) {
+    const params = new URLSearchParams(searchStr);
+    const mode = (params.get('mode') || '').toLowerCase();
+    if (
+      params.has('invite') ||
+      params.has('inviteEmail') ||
+      params.has('oobCode') ||
+      params.get('admin') === '1' ||
+      mode === 'resetpassword' ||
+      mode === 'signin' ||
+      mode === 'verifyemail'
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function AppRouter() {
   const {
     publishedSite,
@@ -402,16 +445,20 @@ function AppRouter() {
   } = useCms();
 
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
-    typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')
+    typeof window !== 'undefined' ? isAdminOrAuthRoute(window.location) : false
   );
   const [heroPhotoReady, setHeroPhotoReady] = useState(false);
 
   useEffect(() => {
-    const onPopState = () => {
-      setIsAdminRoute(window.location.pathname.startsWith('/admin'));
+    const syncRoute = () => {
+      setIsAdminRoute(isAdminOrAuthRoute(window.location));
     };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
   }, []);
 
   // Once live Firestore CMS data has loaded, preload the resolved hero image before dismissing the branded loading screen
@@ -450,10 +497,11 @@ function AppRouter() {
   }, [publicLoaded, publishedSite.hero.backgroundImage]);
 
   const navigateTo = (path: string) => {
-    if (window.location.pathname !== path) {
+    const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (currentFull !== path) {
       window.history.pushState({}, '', path);
     }
-    setIsAdminRoute(path.startsWith('/admin'));
+    setIsAdminRoute(isAdminOrAuthRoute(window.location));
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 

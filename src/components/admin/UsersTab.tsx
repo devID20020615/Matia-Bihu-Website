@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Check,
   Copy,
+  Link2,
   Lock,
   Mail,
   MessageCircle,
@@ -25,6 +26,14 @@ function formatRoleLabel(role: AdminRole): string {
   return 'Editor';
 }
 
+function formatWhatsappDigits(phone?: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`;
+  return digits;
+}
+
 function buildInviteLinks(invite: {
   email: string;
   displayName?: string;
@@ -32,37 +41,71 @@ function buildInviteLinks(invite: {
   role: AdminRole;
 }) {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const adminUrl = `${origin}/admin`;
+  const cleanEmail = invite.email.trim().toLowerCase();
+  const directLoginUrl = `${origin}/admin?invite=1&email=${encodeURIComponent(
+    cleanEmail
+  )}&role=${encodeURIComponent(invite.role)}`;
   const roleLabel = formatRoleLabel(invite.role);
-  const greetingName = invite.displayName?.trim() || invite.email.split('@')[0];
+  const greetingName = invite.displayName?.trim() || cleanEmail.split('@')[0];
 
-  const subject = `Admin Dashboard Invitation (${roleLabel}) — Matia Anchalik Rongali Bihu Sanmilani`;
-  const body = [
+  // Clean, plain-language subject and body designed to stay out of spam filters
+  const subject = `Matia Anchalik Rongali Bihu Sanmilani CMS — ${roleLabel} Access`;
+
+  const emailBody = [
     `Namaskar ${greetingName},`,
     '',
-    `You have been authorized as an ${roleLabel} for the Matia Anchalik Rongali Bihu Sanmilani website CMS.`,
+    `Your Google account (${cleanEmail}) now has ${roleLabel} access to the Matia Anchalik Rongali Bihu Sanmilani website dashboard.`,
     '',
-    `How to sign in:`,
-    `1. Open: ${adminUrl}`,
-    `2. Click "Continue with Google" using this exact email: ${invite.email}`,
+    `Login Link:`,
+    directLoginUrl,
     '',
-    `Your ${roleLabel} permissions will activate automatically upon sign-in.`,
+    `Sign-in details:`,
+    `- Role: ${roleLabel}`,
+    `- Authorized Google Account: ${cleanEmail}`,
+    `- Sign-in method: Open the link above and select "Continue with Google" with this email address.`,
+    '',
+    `Note: If you ever miss a committee email in your main inbox, please check your Spam or Promotions folder and mark it as Not Spam.`,
+    '',
+    `Regards,`,
+    `Matia Anchalik Rongali Bihu Sanmilani Committee`,
+  ].join('\n');
+
+  const whatsappText = [
+    `Namaskar ${greetingName},`,
+    '',
+    `You have been granted *${roleLabel}* access to the Matia Anchalik Rongali Bihu Sanmilani website CMS.`,
+    '',
+    `Direct Login Link:`,
+    directLoginUrl,
+    '',
+    `Authorized Email: ${cleanEmail}`,
+    `Sign-in: Open the link above and click "Continue with Google" using ${cleanEmail}.`,
+    '',
+    `(If you also received an email invite and do not see it in your inbox, please check your Spam folder.)`,
   ].join('\n');
 
   const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
-    invite.email
-  )}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    cleanEmail
+  )}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailBody)}`;
 
-  const mailtoUrl = `mailto:${encodeURIComponent(invite.email)}?subject=${encodeURIComponent(
+  const mailtoUrl = `mailto:${encodeURIComponent(cleanEmail)}?subject=${encodeURIComponent(
     subject
-  )}&body=${encodeURIComponent(body)}`;
+  )}&body=${encodeURIComponent(emailBody)}`;
 
-  const digits = (invite.phone || '').replace(/\D/g, '');
-  const whatsappUrl = digits
-    ? `https://wa.me/${digits}?text=${encodeURIComponent(body)}`
-    : `https://wa.me/?text=${encodeURIComponent(body)}`;
+  const waDigits = formatWhatsappDigits(invite.phone);
+  const whatsappUrl = waDigits
+    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(whatsappText)}`
+    : `https://wa.me/?text=${encodeURIComponent(whatsappText)}`;
 
-  return { adminUrl, subject, body, gmailUrl, mailtoUrl, whatsappUrl };
+  return {
+    directLoginUrl,
+    subject,
+    emailBody,
+    whatsappText,
+    gmailUrl,
+    mailtoUrl,
+    whatsappUrl,
+  };
 }
 
 export function UsersTab({ onToast }: UsersTabProps) {
@@ -85,7 +128,7 @@ export function UsersTab({ onToast }: UsersTabProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recentInvite, setRecentInvite] = useState<AdminInviteRecord | null>(null);
-  const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [deleteStaff, setDeleteStaff] = useState<AdminUserRecord | null>(null);
   const [deleteInvite, setDeleteInvite] = useState<AdminInviteRecord | null>(null);
 
@@ -100,7 +143,7 @@ export function UsersTab({ onToast }: UsersTabProps) {
       setDisplayName('');
       setPhone('');
       setRole('editor');
-      onToast('Account authorized! Send the invitation via Email or WhatsApp below.');
+      onToast('Account authorized! Share the invite link via WhatsApp or Email below.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to authorize staff.');
     } finally {
@@ -108,16 +151,45 @@ export function UsersTab({ onToast }: UsersTabProps) {
     }
   };
 
-  const handleCopyMessage = async (invite: AdminInviteRecord) => {
-    const { body } = buildInviteLinks(invite);
+  const copyToClipboard = async (text: string, key: string, toastMsg: string) => {
     try {
-      await navigator.clipboard.writeText(body);
-      setCopiedEmail(invite.email);
-      setTimeout(() => setCopiedEmail(null), 1800);
-      onToast('Invitation message & /admin sign-in link copied.');
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+      onToast(toastMsg);
     } catch {
-      onToast('Could not copy automatically.');
+      onToast('Could not copy automatically. Please copy the link manually.');
     }
+  };
+
+  const handleCopyInviteLink = (target: {
+    email: string;
+    displayName?: string;
+    phone?: string;
+    role: AdminRole;
+  }) => {
+    const { directLoginUrl } = buildInviteLinks(target);
+    void copyToClipboard(
+      directLoginUrl,
+      `link:${target.email.toLowerCase()}`,
+      'Direct Login / Invite Link copied to clipboard.'
+    );
+  };
+
+  const handleCopyFullMessage = (target: {
+    email: string;
+    displayName?: string;
+    phone?: string;
+    role: AdminRole;
+  }) => {
+    const { emailBody } = buildInviteLinks(target);
+    void copyToClipboard(
+      emailBody,
+      `msg:${target.email.toLowerCase()}`,
+      'Full invitation message & login instructions copied.'
+    );
   };
 
   if (!canPublish) {
@@ -144,7 +216,7 @@ export function UsersTab({ onToast }: UsersTabProps) {
           </span>
         </div>
         <p className="text-xs text-[var(--adm-muted)] mt-0.5">
-          Authorize committee Google accounts with role-based permissions and send them a direct Email or WhatsApp invite.
+          Authorize committee Google accounts with role-based permissions and share their direct login link immediately via WhatsApp or Email.
         </p>
       </div>
 
@@ -187,7 +259,7 @@ export function UsersTab({ onToast }: UsersTabProps) {
             <div>
               <h3 className="text-sm font-semibold">Authorize & Invite Committee Member</h3>
               <p className="text-[11px] text-[var(--adm-muted)] mt-0.5">
-                Authorizes their Google email immediately in Firestore so you can send them a pre-filled Email or WhatsApp invite link.
+                Authorizes their Google email immediately in Firestore. Share the direct login link via WhatsApp for instant delivery, or send a clean plain-text email invite.
               </p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
@@ -238,6 +310,7 @@ export function UsersTab({ onToast }: UsersTabProps) {
           {/* Instant Delivery Card right after creating an invitation */}
           {recentInvite && (() => {
             const links = buildInviteLinks(recentInvite);
+            const emailKey = recentInvite.email.toLowerCase();
             return (
               <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/8 p-4 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -246,7 +319,7 @@ export function UsersTab({ onToast }: UsersTabProps) {
                       Access Authorized for {recentInvite.email} ({formatRoleLabel(recentInvite.role)})
                     </p>
                     <p className="text-[11px] text-[var(--adm-muted)] mt-0.5">
-                      Firebase does not send automatic emails on free client apps — click a button below to send the pre-filled invitation link right now.
+                      Recommended: Share via WhatsApp or copy the direct login link below for guaranteed delivery. If emailing, ask them to check Spam/Promotions if it does not arrive in Primary.
                     </p>
                   </div>
                   <button
@@ -258,12 +331,48 @@ export function UsersTab({ onToast }: UsersTabProps) {
                   </button>
                 </div>
 
+                <div className="rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 font-mono text-[11px] text-[var(--adm-muted)] break-all">
+                  {links.directLoginUrl}
+                </div>
+
                 <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={links.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/35 bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-700"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" /> Send Invite on WhatsApp
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyInviteLink(recentInvite)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--adm-accent)] px-3.5 py-2 text-xs font-medium text-[var(--adm-accent-fg)] hover:opacity-90 cursor-pointer"
+                  >
+                    {copiedKey === `link:${emailKey}` ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Link2 className="h-3.5 w-3.5" />
+                    )}
+                    Copy Login / Invite Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyFullMessage(recentInvite)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
+                  >
+                    {copiedKey === `msg:${emailKey}` ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    Copy Full Message
+                  </button>
                   <a
                     href={links.gmailUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--adm-accent)] px-3.5 py-2 text-xs font-medium text-[var(--adm-accent-fg)] hover:opacity-90"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs font-medium hover:bg-[var(--adm-surface-2)]"
                   >
                     <Mail className="h-3.5 w-3.5" /> Send via Gmail
                   </a>
@@ -273,26 +382,6 @@ export function UsersTab({ onToast }: UsersTabProps) {
                   >
                     <Send className="h-3.5 w-3.5" /> Open Mail App
                   </a>
-                  <a
-                    href={links.whatsappUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/35 bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-700"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" /> Send via WhatsApp
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyMessage(recentInvite)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
-                  >
-                    {copiedEmail === recentInvite.email ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    Copy Message & Link
-                  </button>
                 </div>
               </div>
             );
@@ -313,6 +402,18 @@ export function UsersTab({ onToast }: UsersTabProps) {
           {adminUsers.map((staff) => {
             const isOwner = staff.email.toLowerCase() === BOOTSTRAPPED_OWNER_EMAIL.toLowerCase();
             const isSelf = staff.uid === user?.uid;
+            const matchingInvite = adminInvites.find(
+              (inv) => inv.email.toLowerCase() === staff.email.toLowerCase()
+            );
+            const staffShareTarget = {
+              email: staff.email,
+              displayName: staff.displayName,
+              phone: matchingInvite?.phone,
+              role: staff.role,
+            };
+            const staffLinks = buildInviteLinks(staffShareTarget);
+            const staffEmailKey = staff.email.toLowerCase();
+
             return (
               <div key={staff.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
                 <div className="flex items-center gap-3 min-w-0">
@@ -340,7 +441,32 @@ export function UsersTab({ onToast }: UsersTabProps) {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isSelf && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyInviteLink(staffShareTarget)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--adm-border)] bg-[var(--adm-bg)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
+                      >
+                        {copiedKey === `link:${staffEmailKey}` ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Link2 className="h-3 w-3" />
+                        )}
+                        Copy Login Link
+                      </button>
+                      <a
+                        href={staffLinks.whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
+                      >
+                        <MessageCircle className="h-3 w-3" /> WhatsApp
+                      </a>
+                    </>
+                  )}
+
                   <select
                     value={staff.role}
                     disabled={!canManageUsers || isOwner || isSelf}
@@ -397,19 +523,23 @@ export function UsersTab({ onToast }: UsersTabProps) {
         </div>
       </section>
 
-      {/* Pending Invites with 1-click Gmail / WhatsApp / Copy delivery */}
+      {/* Pending Invites with 1-click Copy Login/Invite Link, WhatsApp Invite, and Spam-Safe Email */}
       <section className="rounded-xl border border-[var(--adm-border)] bg-[var(--adm-surface)] overflow-hidden">
-        <div className="border-b border-[var(--adm-border)] px-5 py-3.5">
+        <div className="border-b border-[var(--adm-border)] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">Authorized Email Invitations ({adminInvites.length})</h3>
+          <span className="text-[11px] text-[var(--adm-muted)]">
+            Tip: Send via WhatsApp to bypass email spam filters instantly.
+          </span>
         </div>
         {adminInvites.length === 0 ? (
           <p className="p-6 text-center text-xs text-[var(--adm-muted)]">
-            No pending email invitations. Authorize a committee Gmail address above and share via Gmail or WhatsApp.
+            No pending email invitations. Authorize a committee Gmail address above and share via WhatsApp or Email.
           </p>
         ) : (
           <div className="divide-y divide-[var(--adm-border)]">
             {adminInvites.map((inv) => {
               const links = buildInviteLinks(inv);
+              const invKey = inv.email.toLowerCase();
               return (
                 <div key={inv.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
                   <div className="min-w-0">
@@ -420,6 +550,26 @@ export function UsersTab({ onToast }: UsersTabProps) {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyInviteLink(inv)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--adm-border)] bg-[var(--adm-bg)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
+                    >
+                      {copiedKey === `link:${invKey}` ? (
+                        <Check className="h-3 w-3 text-emerald-600" />
+                      ) : (
+                        <Link2 className="h-3 w-3" />
+                      )}
+                      Copy Login / Invite Link
+                    </button>
+                    <a
+                      href={links.whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md border border-emerald-600/35 bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+                    >
+                      <MessageCircle className="h-3 w-3" /> Send Invite on WhatsApp
+                    </a>
                     <a
                       href={links.gmailUrl}
                       target="_blank"
@@ -428,22 +578,6 @@ export function UsersTab({ onToast }: UsersTabProps) {
                     >
                       <Mail className="h-3 w-3" /> Email
                     </a>
-                    <a
-                      href={links.whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
-                    >
-                      <MessageCircle className="h-3 w-3" /> WhatsApp
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyMessage(inv)}
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--adm-border)] bg-[var(--adm-bg)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
-                    >
-                      {copiedEmail === inv.email ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                      Copy
-                    </button>
                     {canManageUsers && (
                       <button
                         type="button"

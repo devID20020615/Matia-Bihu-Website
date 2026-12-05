@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -113,6 +113,46 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
   const [toast, setToast] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
+  // Extract invite or auth query parameters from direct login/invite links (search or hash)
+  const inviteContext = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return { email: '', role: '', isReset: false };
+    }
+    const hashQueryIdx = window.location.hash.indexOf('?');
+    const searchStr =
+      window.location.search ||
+      (hashQueryIdx >= 0 ? window.location.hash.slice(hashQueryIdx) : '');
+    const params = new URLSearchParams(searchStr);
+    const rawEmail = (params.get('email') || params.get('inviteEmail') || '').trim().toLowerCase();
+    const rawRole = (params.get('role') || '').trim().toLowerCase();
+    const mode = (params.get('mode') || '').trim().toLowerCase();
+    const isReset =
+      mode === 'resetpassword' ||
+      window.location.pathname.toLowerCase().includes('reset-password');
+    const roleLabel =
+      rawRole === 'super_admin'
+        ? 'Super Admin'
+        : rawRole === 'admin'
+        ? 'Admin'
+        : rawRole === 'editor'
+        ? 'Editor'
+        : '';
+    return {
+      email: rawEmail.includes('@') ? rawEmail : '',
+      role: roleLabel,
+      isReset,
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [sidebarOpen]);
+
   const showToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
@@ -171,18 +211,35 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
     return (
       <div
         style={{ ...themeVars, ...fontStack }}
-        className="min-h-screen flex items-center justify-center bg-[var(--adm-bg)] text-[var(--adm-ink)] p-6"
+        className="min-h-[100dvh] flex items-center justify-center bg-[var(--adm-bg)] text-[var(--adm-ink)] p-5 sm:p-6"
       >
-        <div className="w-full max-w-md rounded-2xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-8 shadow-sm space-y-6">
+        <div className="w-full max-w-md rounded-2xl border border-[var(--adm-border)] bg-[var(--adm-surface)] p-7 sm:p-8 shadow-sm space-y-6">
           <div className="space-y-1.5">
             <p className="font-mono text-[11px] uppercase tracking-widest text-[var(--adm-muted)]">
               Matia Anchalik Rongali Bihu Sanmilani CMS
             </p>
             <h1 className="text-xl font-semibold tracking-tight">Administrator Sign-In</h1>
             <p className="text-xs leading-relaxed text-[var(--adm-muted)]">
-              Sign in with your authorized committee Google account to manage website content, media, social reels, and settings.
+              Sign in with your authorized committee Google account to manage website content, tickets, media, social reels, and settings.
             </p>
           </div>
+
+          {inviteContext.email && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-300 space-y-0.5">
+              <p className="font-semibold">
+                Committee Invitation{inviteContext.role ? ` · ${inviteContext.role}` : ''}
+              </p>
+              <p className="text-[11px] opacity-90">
+                Continue with Google using <span className="font-mono font-medium">{inviteContext.email}</span> to activate your CMS access automatically.
+              </p>
+            </div>
+          )}
+
+          {inviteContext.isReset && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+              This CMS signs in directly via your authorized Google account—no separate CMS password is required. Click Continue with Google below.
+            </div>
+          )}
 
           {authError && (
             <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-400">
@@ -196,7 +253,7 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
             onClick={async () => {
               setAuthError(null);
               try {
-                await signInWithGoogle();
+                await signInWithGoogle(inviteContext.email || undefined);
               } catch (err) {
                 setAuthError(formatFirebaseAuthError(err));
               }
@@ -332,13 +389,16 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
         />
       )}
 
-      {/* Left Sidebar (256px) */}
+      {/* Left Sidebar (256px) — uses 100dvh + flex-col + safe-area footer so Sign Out stays visible above mobile browser bars */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-50 flex h-screen w-64 shrink-0 flex-col border-r border-[var(--adm-border)] bg-[var(--adm-surface)] transition-transform lg:translate-x-0 ${
+        className={`fixed lg:sticky top-0 left-0 z-50 flex h-[100dvh] max-h-[100dvh] w-64 shrink-0 flex-col overflow-hidden border-r border-[var(--adm-border)] bg-[var(--adm-surface)] transition-transform lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex min-h-14 items-center justify-between gap-2 border-b border-[var(--adm-border)] px-4 py-2.5">
+        <div
+          className="shrink-0 flex min-h-14 items-center justify-between gap-2 border-b border-[var(--adm-border)] px-4 py-2.5"
+          style={{ paddingTop: 'calc(0.625rem + env(safe-area-inset-top, 0px))' }}
+        >
           <div className="min-w-0">
             <p className="text-xs font-semibold leading-snug tracking-tight">
               Matia Anchalik Rongali Bihu Sanmilani CMS
@@ -351,12 +411,13 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
             type="button"
             onClick={() => setSidebarOpen(false)}
             className="rounded-lg p-1.5 text-[var(--adm-muted)] lg:hidden cursor-pointer"
+            aria-label="Close navigation menu"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-1">
           {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = safeActiveTab === item.id;
@@ -381,16 +442,19 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
           })}
         </nav>
 
-        <div className="border-t border-[var(--adm-border)] p-3 space-y-2">
+        <div
+          className="shrink-0 border-t border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 pt-3 pb-6 space-y-2.5"
+          style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}
+        >
           <div className="flex items-center gap-2.5 px-2 py-1">
             {user.photoURL ? (
               <img
                 src={user.photoURL}
                 alt={user.displayName || 'Admin'}
-                className="h-7 w-7 rounded-full object-cover border border-[var(--adm-border)]"
+                className="h-7 w-7 shrink-0 rounded-full object-cover border border-[var(--adm-border)]"
               />
             ) : (
-              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--adm-surface-2)] text-xs font-semibold">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--adm-surface-2)] text-xs font-semibold">
                 {(user.displayName || user.email || 'A').slice(0, 1).toUpperCase()}
               </div>
             )}
@@ -404,14 +468,14 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
             <button
               type="button"
               onClick={onExitToPublic}
-              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--adm-border)] px-2.5 py-1.5 text-[11px] font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--adm-border)] px-2.5 py-2 text-[11px] font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
             >
               <ArrowLeft className="h-3 w-3" /> Live Site
             </button>
             <button
               type="button"
               onClick={() => void signOutUser()}
-              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--adm-border)] px-2.5 py-1.5 text-[11px] font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--adm-border)] px-2.5 py-2 text-[11px] font-medium hover:bg-[var(--adm-surface-2)] cursor-pointer"
             >
               <LogOut className="h-3 w-3" /> Sign Out
             </button>

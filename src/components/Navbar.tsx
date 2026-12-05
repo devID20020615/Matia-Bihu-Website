@@ -198,7 +198,7 @@ export function Navbar({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-50 md:hidden bg-[#0c0605]/75 backdrop-blur-sm flex justify-end"
+            className="fixed inset-0 z-[90] md:hidden bg-[#0c0605]/75 backdrop-blur-sm flex justify-end"
             onClick={() => setDrawerOpen(false)}
           >
             <motion.div
@@ -207,46 +207,45 @@ export function Navbar({
               exit={{ x: '100%' }}
               transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-[86vw] max-w-sm h-full bg-[var(--bg)] text-[var(--ink)] border-l border-[var(--line)] flex flex-col justify-between p-5 sm:p-7 overflow-y-auto"
+              className="w-[86vw] max-w-sm h-[100dvh] max-h-[100dvh] bg-[var(--bg)] text-[var(--ink)] border-l border-[var(--line)] flex flex-col overflow-hidden px-5 sm:px-7"
               style={{
                 paddingTop: 'calc(20px + env(safe-area-inset-top, 0px))',
-                paddingBottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
               }}
             >
-              <div>
-                <div className="flex items-center justify-between gap-2 pb-5 border-b border-[var(--line)]">
-                  <div className="inline-flex items-center gap-2 min-w-0">
-                    <img
-                      src={site.logoUrl || '/logo.png'}
-                      alt="Matia Anchalik Rongali Bihu Sanmilani logo"
-                      decoding="async"
-                      onError={(e) => {
-                        if (!e.currentTarget.src.endsWith('/logo.png')) {
-                          e.currentTarget.src = '/logo.png';
-                        }
-                      }}
-                      className={`h-8 sm:h-9 w-auto object-contain shrink-0 ${
-                        theme === 'dark'
-                          ? 'drop-shadow-[0_0_6px_rgba(239,229,206,0.45)]'
-                          : ''
-                      }`}
-                    />
-                    <span className="font-kicker text-[var(--crimson)] truncate">
-                      {site.brand[lang] || site.brand.en}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setDrawerOpen(false)}
-                    className="inline-flex items-center justify-center w-10 h-10 -mr-2 shrink-0 cursor-pointer"
-                    aria-label={UI_COPY.nav.closeMenu[lang]}
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
+              <div className="shrink-0 flex items-center justify-between gap-2 pb-5 border-b border-[var(--line)]">
+                <div className="inline-flex items-center gap-2 min-w-0">
+                  <img
+                    src={site.logoUrl || '/logo.png'}
+                    alt="Matia Anchalik Rongali Bihu Sanmilani logo"
+                    decoding="async"
+                    onError={(e) => {
+                      if (!e.currentTarget.src.endsWith('/logo.png')) {
+                        e.currentTarget.src = '/logo.png';
+                      }
+                    }}
+                    className={`h-8 sm:h-9 w-auto object-contain shrink-0 ${
+                      theme === 'dark'
+                        ? 'drop-shadow-[0_0_6px_rgba(239,229,206,0.45)]'
+                        : ''
+                    }`}
+                  />
+                  <span className="font-kicker text-[var(--crimson)] truncate">
+                    {site.brand[lang] || site.brand.en}
+                  </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  className="inline-flex items-center justify-center w-10 h-10 -mr-2 shrink-0 cursor-pointer"
+                  aria-label={UI_COPY.nav.closeMenu[lang]}
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-5 sm:py-7">
                 {navLinks.length > 0 && (
-                  <nav aria-label="Mobile menu links" className="mt-6 sm:mt-8 flex flex-col gap-1">
+                  <nav aria-label="Mobile menu links" className="flex flex-col gap-1">
                     {navLinks.map((item, index) => {
                       const isExternal = /^https?:\/\//i.test(item.href);
                       return (
@@ -273,7 +272,12 @@ export function Navbar({
                 )}
               </div>
 
-              <div className="space-y-4 pt-6 border-t border-[var(--line)]">
+              <div
+                className="shrink-0 space-y-4 pt-4 pb-6 border-t border-[var(--line)] bg-[var(--bg)]"
+                style={{
+                  paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))',
+                }}
+              >
                 {features.enableUpiDonations && (
                   <button
                     type="button"
@@ -287,7 +291,7 @@ export function Navbar({
                   </button>
                 )}
 
-                <div className="flex items-center justify-between pt-2">
+                <div className="flex items-center justify-between pt-1">
                   {features.enableThemeToggle && (
                     <button
                       type="button"

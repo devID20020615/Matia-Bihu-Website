@@ -102,7 +102,7 @@ export interface CmsContextValue {
   isSuperAdmin: boolean;
   canPublish: boolean;
   canManageUsers: boolean;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: (loginHint?: string) => Promise<void>;
   signOutUser: () => Promise<void>;
 
   // Live public data
@@ -1430,10 +1430,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     }
   }, [publicLoaded, serverConfirmedEmpty, isAuthorizedStaff, canPublish, rawPublishedSite, seedDatabaseIfEmpty]);
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogle = useCallback(async (loginHint?: string) => {
     if (signingIn) return;
     setSigningIn(true);
     try {
+      const cleanHint = (loginHint || '').trim().toLowerCase();
+      if (cleanHint && cleanHint.includes('@')) {
+        googleProvider.setCustomParameters({
+          prompt: 'select_account',
+          login_hint: cleanHint,
+        });
+      } else {
+        googleProvider.setCustomParameters({ prompt: 'select_account' });
+      }
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: string }).code) : '';

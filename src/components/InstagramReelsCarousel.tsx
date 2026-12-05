@@ -296,12 +296,12 @@ export function InstagramReelsCarousel({
         }
       }
 
-      let zIndex = 30 - Math.round(absRel * 4);
+      let zIndex = Math.max(1, 10 - Math.round(absRel * 2));
       if (activeIdx !== null) {
         if (idx === activeIdx) {
-          zIndex = 60;
+          zIndex = 20;
         } else {
-          zIndex = 45 - Math.abs(idx - activeIdx) * 5;
+          zIndex = Math.max(1, 15 - Math.abs(idx - activeIdx) * 2);
         }
       }
 
@@ -312,7 +312,7 @@ export function InstagramReelsCarousel({
   if (reels.length === 0) return null;
 
   return (
-    <div ref={sectionRef} className="mb-20 min-w-0 w-full">
+    <div ref={sectionRef} className="relative z-0 isolate mb-20 min-w-0 w-full">
       {/* Editorial Header Row */}
       <div className="flex flex-wrap items-baseline justify-between gap-4 pb-3.5 mb-6 border-b border-[var(--line)]">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 min-w-0">
@@ -381,7 +381,7 @@ export function InstagramReelsCarousel({
             handleCycleCard(dx < 0 ? 1 : -1);
           }
         }}
-        className="relative w-full h-[430px] sm:h-[490px] md:h-[540px] flex items-center justify-center overflow-x-clip sm:overflow-visible select-none py-6"
+        className="relative z-0 isolate w-full h-[430px] sm:h-[490px] md:h-[540px] flex items-center justify-center overflow-x-clip sm:overflow-visible select-none py-6"
       >
         {reels.map((reel, index) => {
           const tf = cardTransforms[index] || {
