@@ -163,7 +163,6 @@ export function MomentsSection({
                 return (
                   <motion.figure
                     key={moment.id}
-                    layout={!prefersReduced}
                     initial={prefersReduced ? false : { opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
@@ -184,6 +183,8 @@ export function MomentsSection({
                           <img
                             src={moment.image}
                             alt={moment.caption.en}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={() =>
                               setFailedImages((prev) => ({

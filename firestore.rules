@@ -96,7 +96,7 @@ service cloud.firestore {
           'version', 'brand', 'logoUrl', 'hero', 'story',
           'artistsSection', 'momentsSection', 'committeeSection', 'footer',
           'appearance', 'navigation', 'sections', 'socialPlatforms',
-          'donation', 'announcementBar', 'promoPopup',
+          'donation', 'announcementBar', 'promoPopup', 'ticketing',
           'updatedAt', 'updatedBy', 'updatedByEmail'
         ])
         && data.version is number && data.version >= 1 && data.version <= 1000
@@ -115,6 +115,7 @@ service cloud.firestore {
         && data.donation is map
         && data.announcementBar is map
         && data.promoPopup is map
+        && (!('ticketing' in data) || data.ticketing is map)
         && data.updatedAt == request.time
         && data.updatedBy == request.auth.uid
         && data.updatedByEmail is string && data.updatedByEmail.size() <= 200;
@@ -319,6 +320,79 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    function isValidTicketTier(data) {
+      return data is map
+        && data.keys().hasAll([
+          'name', 'description', 'price', 'entryZone', 'eventNight', 'perks',
+          'capacity', 'bookedCount', 'badgeColor', 'featured',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'name', 'description', 'price', 'entryZone', 'eventNight', 'perks',
+          'capacity', 'bookedCount', 'badgeColor', 'featured',
+          'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && isValidLocalizedText(data.name, 120)
+        && isValidLocalizedText(data.description, 400)
+        && data.price is number && data.price >= 0 && data.price <= 100000
+        && data.entryZone is string && data.entryZone.size() <= 80
+        && isValidLocalizedText(data.eventNight, 120)
+        && data.perks is list && data.perks.size() <= 12
+        && data.capacity is number && data.capacity >= 1 && data.capacity <= 100000
+        && data.bookedCount is number && data.bookedCount >= 0 && data.bookedCount <= 100000
+        && data.badgeColor is string && data.badgeColor.size() <= 32
+        && data.featured is bool
+        && isValidStatus(data.status)
+        && data.visible is bool
+        && data.order is number && data.order >= 0 && data.order <= 1000
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidBookingStatus(status) {
+      return status is string && status in ['pending', 'sent', 'checked_in', 'cancelled'];
+    }
+
+    function isValidTicketBookingFields(data, bookingId) {
+      return data is map
+        && data.keys().hasAll([
+          'ticketId', 'verificationHash', 'fullName', 'phone', 'email', 'village',
+          'tierId', 'tierName', 'entryZone', 'eventNight',
+          'unitPrice', 'quantity', 'totalAmount', 'utrReference',
+          'status', 'source', 'whatsappSentAt', 'whatsappSentBy',
+          'checkedInAt', 'checkedInBy', 'checkedInByName', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketId', 'verificationHash', 'fullName', 'phone', 'email', 'village',
+          'tierId', 'tierName', 'entryZone', 'eventNight',
+          'unitPrice', 'quantity', 'totalAmount', 'utrReference',
+          'status', 'source', 'whatsappSentAt', 'whatsappSentBy',
+          'checkedInAt', 'checkedInBy', 'checkedInByName', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ticketId is string && data.ticketId == bookingId && data.ticketId.size() >= 6 && data.ticketId.size() <= 40
+        && data.verificationHash is string && data.verificationHash.size() >= 8 && data.verificationHash.size() <= 32
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.phone is string && data.phone.matches('^[6-9][0-9]{9}$')
+        && data.email is string && data.email.size() <= 160
+        && data.village is string && data.village.size() <= 120
+        && data.tierId is string && data.tierId.size() >= 1 && data.tierId.size() <= 80
+        && data.tierName is string && data.tierName.size() >= 1 && data.tierName.size() <= 120
+        && data.entryZone is string && data.entryZone.size() <= 80
+        && data.eventNight is string && data.eventNight.size() <= 120
+        && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 100000
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 10
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000
+        && data.utrReference is string && data.utrReference.size() <= 80
+        && isValidBookingStatus(data.status)
+        && data.source is string && data.source in ['public', 'walk_in']
+        && data.whatsappSentBy is string && data.whatsappSentBy.size() <= 128
+        && data.checkedInBy is string && data.checkedInBy.size() <= 128
+        && data.checkedInByName is string && data.checkedInByName.size() <= 120
+        && data.notes is string && data.notes.size() <= 300;
+    }
+
     // ===== Startup Connection Test Document =====
     match /test/connection {
       allow get: if true;
@@ -344,14 +418,14 @@ service cloud.firestore {
             'version', 'brand', 'logoUrl', 'hero', 'story',
             'artistsSection', 'momentsSection', 'committeeSection', 'footer',
             'appearance', 'navigation', 'sections', 'socialPlatforms',
-            'donation', 'announcementBar', 'promoPopup',
+            'donation', 'announcementBar', 'promoPopup', 'ticketing',
             'updatedAt', 'updatedBy', 'updatedByEmail'
           ])) ||
           (docId == 'published' && isAdminOrHigher() && incoming().diff(existing()).affectedKeys().hasOnly([
             'version', 'brand', 'logoUrl', 'hero', 'story',
             'artistsSection', 'momentsSection', 'committeeSection', 'footer',
             'appearance', 'navigation', 'sections', 'socialPlatforms',
-            'donation', 'announcementBar', 'promoPopup',
+            'donation', 'announcementBar', 'promoPopup', 'ticketing',
             'updatedAt', 'updatedBy', 'updatedByEmail'
           ]))
         );
@@ -629,6 +703,97 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isVerified() && isValidId(revisionId) && isAdminOrHigher();
+    }
+
+    // ===== CMS Ticket Tiers (Public read + atomic seat increment on booking; Staff manage) =====
+    match /cms_ticket_tiers/{tierId} {
+      allow get: if isValidId(tierId) && (
+        (existing().status == 'published' && existing().visible == true) ||
+        isActiveStaff()
+      );
+      allow list: if (resource.data.status == 'published' && resource.data.visible == true) || isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidId(tierId)
+        && isValidTicketTier(incoming())
+        && (
+          isAdminOrHigher() ||
+          (isActiveStaff() && incoming().status == 'draft')
+        );
+
+      allow update: if isValidId(tierId) && (
+        (
+          isVerified()
+          && isValidTicketTier(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'price', 'entryZone', 'eventNight', 'perks',
+            'capacity', 'bookedCount', 'badgeColor', 'featured',
+            'status', 'visible', 'order', 'updatedAt', 'updatedBy'
+          ])
+          && (
+            isAdminOrHigher() ||
+            (isActiveStaff() && incoming().status == 'draft')
+          )
+        ) || (
+          existing().status == 'published'
+          && existing().visible == true
+          && incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount'])
+          && incoming().bookedCount is number
+          && incoming().bookedCount > existing().bookedCount
+          && incoming().bookedCount <= existing().bookedCount + 10
+          && incoming().bookedCount <= existing().capacity
+        )
+      );
+
+      allow delete: if isVerified() && isValidId(tierId) && isAdminOrHigher();
+    }
+
+    // ===== Event Ticket Bookings (STRICT PII ISOLATION: Public Create-Only; Staff Read/Verify/Check-In) =====
+    match /ticket_bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isActiveStaff();
+      allow list: if isActiveStaff();
+
+      allow create: if isValidId(bookingId)
+        && isValidTicketBookingFields(incoming(), bookingId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().source == 'public'
+            && incoming().status == 'pending'
+            && incoming().whatsappSentAt == null
+            && incoming().whatsappSentBy == ''
+            && incoming().checkedInAt == null
+            && incoming().checkedInBy == ''
+            && incoming().checkedInByName == ''
+          ) || (
+            isVerified()
+            && isActiveStaff()
+            && incoming().source == 'walk_in'
+          )
+        );
+
+      allow update: if isVerified()
+        && isActiveStaff()
+        && isValidId(bookingId)
+        && isValidTicketBookingFields(incoming(), bookingId)
+        && incoming().ticketId == existing().ticketId
+        && incoming().verificationHash == existing().verificationHash
+        && incoming().fullName == existing().fullName
+        && incoming().phone == existing().phone
+        && incoming().tierId == existing().tierId
+        && incoming().quantity == existing().quantity
+        && incoming().totalAmount == existing().totalAmount
+        && incoming().source == existing().source
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'whatsappSentAt', 'whatsappSentBy',
+          'checkedInAt', 'checkedInBy', 'checkedInByName',
+          'notes', 'utrReference', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(bookingId) && isAdminOrHigher();
     }
   }
 }

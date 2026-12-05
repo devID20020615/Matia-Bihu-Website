@@ -95,6 +95,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
     panPx: 0,
     maxPanPx: 0,
     stageHeightPx: 0,
+    lastViewportWidth: 0,
     isTouching: false,
     touchLockedToHorizontal: false,
     directionDecided: false,
@@ -105,6 +106,8 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
     lastTouchTime: 0,
     velocityY: 0,
     inertiaRafId: 0,
+    syncScrollRafId: 0,
+    pendingScrollTop: -1,
     wheelLockedUntil: 0,
     wheelGestureStartedMidPan: false,
     lastWheelTime: 0,
@@ -137,15 +140,17 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
   }, [site.hero.backgroundImage]);
 
   // Dynamically measure exact viewport height and physical rendered image width on mobile (< 768px)
+  // Locks stageHeightPx against 1px mobile address-bar vertical jitter so active touch swipes never reflow mid-gesture
   useEffect(() => {
-    const computeMetrics = () => {
+    const computeMetrics = (forceHeightUpdate = false) => {
       const currentWidth = window.innerWidth;
       const mobile = currentWidth < 768;
-      setIsMobile(mobile);
+      setIsMobile((prev) => (prev !== mobile ? mobile : prev));
 
       if (!mobile) {
         panStateRef.current.maxPanPx = 0;
         panStateRef.current.panPx = 0;
+        panStateRef.current.lastViewportWidth = currentWidth;
         setMaxPanPx(0);
         if (imgRef.current) {
           imgRef.current.style.transform = '';
@@ -155,19 +160,27 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
 
       const stageEl = stageRef.current;
       const imgEl = imgRef.current;
-      const vvHeight = window.visualViewport ? window.visualViewport.height : 0;
-      const activeViewportHeight = Math.ceil(Math.max(window.innerHeight, vvHeight));
+      const widthChanged =
+        forceHeightUpdate ||
+        panStateRef.current.stageHeightPx <= 0 ||
+        Math.abs(currentWidth - panStateRef.current.lastViewportWidth) > 2;
+
+      panStateRef.current.lastViewportWidth = currentWidth;
+
+      const measuredHeight = Math.ceil(window.innerHeight);
+      const activeViewportHeight = widthChanged
+        ? measuredHeight
+        : panStateRef.current.stageHeightPx;
       const activeViewportWidth = stageEl?.clientWidth || currentWidth;
 
-      // Measure actual rendered image width from DOM if available; otherwise compute from aspect ratio
+      // Compute exact rendered image width from natural aspect ratio and locked stage height
       const aspect =
         imgNaturalSize && imgNaturalSize.height > 0
           ? imgNaturalSize.width / imgNaturalSize.height
           : 1376 / 768;
 
       const expectedImgWidth = activeViewportHeight * aspect;
-      const domImgWidth = imgEl ? imgEl.getBoundingClientRect().width : 0;
-      // Use DOM image width once it matches the current stage height, else use exact aspect-ratio width
+      const domImgWidth = imgEl ? imgEl.offsetWidth : 0;
       const effectiveImgWidth =
         domImgWidth > activeViewportWidth &&
         Math.abs(domImgWidth - expectedImgWidth) < activeViewportWidth * 0.25
@@ -191,7 +204,9 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       panStateRef.current.stageHeightPx = activeViewportHeight;
       panStateRef.current.maxPanPx = nextMaxPan;
 
-      setStageHeightPx((prev) => (prev !== activeViewportHeight ? activeViewportHeight : prev));
+      if (widthChanged) {
+        setStageHeightPx((prev) => (prev !== activeViewportHeight ? activeViewportHeight : prev));
+      }
       setMaxPanPx((prev) => (prev !== nextMaxPan ? nextMaxPan : prev));
 
       if (imgEl && nextMaxPan > 0) {
@@ -199,50 +214,40 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       }
     };
 
-    computeMetrics();
+    computeMetrics(true);
 
-    const ro =
-      typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => {
-            computeMetrics();
-          })
-        : null;
-
-    if (ro) {
-      if (stageRef.current) ro.observe(stageRef.current);
-      if (imgRef.current) ro.observe(imgRef.current);
-    }
-
+    const onWindowResize = () => computeMetrics(false);
     const onOrientationChange = () => {
-      window.setTimeout(computeMetrics, 80);
-      window.setTimeout(computeMetrics, 240);
+      window.setTimeout(() => computeMetrics(true), 80);
+      window.setTimeout(() => computeMetrics(true), 240);
     };
 
-    window.addEventListener('resize', computeMetrics, { passive: true });
+    window.addEventListener('resize', onWindowResize, { passive: true });
     window.addEventListener('orientationchange', onOrientationChange, { passive: true });
-    window.visualViewport?.addEventListener('resize', computeMetrics, { passive: true });
 
     return () => {
-      ro?.disconnect();
-      window.removeEventListener('resize', computeMetrics);
+      window.removeEventListener('resize', onWindowResize);
       window.removeEventListener('orientationchange', onOrientationChange);
-      window.visualViewport?.removeEventListener('resize', computeMetrics);
     };
   }, [imgNaturalSize]);
 
+  // Keep panStateRef synchronized when state metrics update without tearing down active touch listeners
+  useEffect(() => {
+    panStateRef.current.maxPanPx = maxPanPx;
+    panStateRef.current.stageHeightPx = stageHeightPx;
+  }, [maxPanPx, stageHeightPx]);
+
   // 3-Stage Mobile Pinned Horizontal Scroll Controller (Touch + Wheel + Native Scroll Sync)
+  // Dependent ONLY on [isMobile] so mid-scroll metric updates never tear down active touch gestures
   useEffect(() => {
     const heroEl = heroRef.current;
     const imgEl = imgRef.current;
     if (!heroEl || !imgEl) return;
 
-    if (!isMobile || maxPanPx <= 0) {
+    if (!isMobile) {
       imgEl.style.transform = '';
       return;
     }
-
-    panStateRef.current.maxPanPx = maxPanPx;
-    panStateRef.current.stageHeightPx = stageHeightPx;
 
     const cancelInertia = () => {
       if (panStateRef.current.inertiaRafId) {
@@ -251,8 +256,17 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       }
     };
 
+    const cancelSyncScrollRaf = () => {
+      if (panStateRef.current.syncScrollRafId) {
+        window.cancelAnimationFrame(panStateRef.current.syncScrollRafId);
+        panStateRef.current.syncScrollRafId = 0;
+      }
+    };
+
     const applyPanAndSyncScroll = (nextPan: number, syncWindowScroll: boolean) => {
       const limit = panStateRef.current.maxPanPx;
+      if (limit <= 0) return;
+
       const clamped = Math.max(0, Math.min(limit, nextPan));
       panStateRef.current.panPx = clamped;
 
@@ -260,18 +274,30 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
         imgRef.current.style.transform = `translate3d(${-clamped.toFixed(2)}px, 0, 0)`;
       }
 
-      if (syncWindowScroll && Math.abs(window.scrollY - clamped) > 0.5) {
-        panStateRef.current.programmaticScroll = true;
-        window.scrollTo({ top: clamped, behavior: 'instant' as ScrollBehavior });
-        window.requestAnimationFrame(() => {
-          panStateRef.current.programmaticScroll = false;
-        });
+      if (syncWindowScroll) {
+        panStateRef.current.pendingScrollTop = clamped;
+        if (!panStateRef.current.syncScrollRafId) {
+          panStateRef.current.syncScrollRafId = window.requestAnimationFrame(() => {
+            panStateRef.current.syncScrollRafId = 0;
+            const targetTop = panStateRef.current.pendingScrollTop;
+            if (targetTop >= 0 && Math.abs(window.scrollY - targetTop) > 0.5) {
+              panStateRef.current.programmaticScroll = true;
+              window.scrollTo({ top: targetTop, behavior: 'instant' as ScrollBehavior });
+              window.requestAnimationFrame(() => {
+                panStateRef.current.programmaticScroll = false;
+              });
+            }
+          });
+        }
       }
     };
 
     // Initialize pan position from current scroll offset on mount
-    const initScrollY = Math.max(0, window.scrollY);
-    applyPanAndSyncScroll(Math.min(maxPanPx, initScrollY), false);
+    const initLimit = panStateRef.current.maxPanPx;
+    if (initLimit > 0) {
+      const initScrollY = Math.max(0, window.scrollY);
+      applyPanAndSyncScroll(Math.min(initLimit, initScrollY), false);
+    }
 
     // 1. Native scroll listener: syncs scrollbar drags and reverse upward scrolling from lower sections
     const onScroll = () => {
@@ -294,10 +320,19 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
         return;
       }
 
-      const clampedPan = Math.max(0, Math.min(limit, currentScrollY));
-      panStateRef.current.panPx = clampedPan;
-      if (imgRef.current) {
-        imgRef.current.style.transform = `translate3d(${-clampedPan.toFixed(2)}px, 0, 0)`;
+      if (currentScrollY <= limit + 64) {
+        const clampedPan = Math.max(0, Math.min(limit, currentScrollY));
+        if (Math.abs(panStateRef.current.panPx - clampedPan) > 0.1) {
+          panStateRef.current.panPx = clampedPan;
+          if (imgRef.current) {
+            imgRef.current.style.transform = `translate3d(${-clampedPan.toFixed(2)}px, 0, 0)`;
+          }
+        }
+      } else if (panStateRef.current.panPx < limit) {
+        panStateRef.current.panPx = limit;
+        if (imgRef.current) {
+          imgRef.current.style.transform = `translate3d(${-limit.toFixed(2)}px, 0, 0)`;
+        }
       }
     };
 
@@ -308,6 +343,8 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
 
       const touch = e.touches[0];
       const limit = panStateRef.current.maxPanPx;
+      if (limit <= 0) return;
+
       const currentScrollY = Math.max(0, window.scrollY);
 
       // Sync panPx with actual scrollY if within hero track
@@ -329,6 +366,9 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
     const onTouchMove = (e: TouchEvent) => {
       if (!panStateRef.current.isTouching || e.touches.length !== 1) return;
 
+      const limit = panStateRef.current.maxPanPx;
+      if (limit <= 0) return;
+
       const touch = e.touches[0];
       const now = performance.now();
       const dt = Math.max(1, now - panStateRef.current.lastTouchTime);
@@ -336,7 +376,6 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       const dx = panStateRef.current.lastTouchX - touch.clientX;
       const delta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
 
-      const limit = panStateRef.current.maxPanPx;
       const currentScrollY = Math.max(0, window.scrollY);
       const currentPan = panStateRef.current.panPx;
 
@@ -501,6 +540,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
 
     return () => {
       cancelInertia();
+      cancelSyncScrollRaf();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchmove', onTouchMove);
@@ -508,7 +548,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       window.removeEventListener('touchcancel', onTouchEnd);
       window.removeEventListener('wheel', onWheel);
     };
-  }, [isMobile, maxPanPx, stageHeightPx]);
+  }, [isMobile]);
 
   useEffect(() => {
     setCountdown(getCountdown(site.hero.countdownIso));
@@ -518,17 +558,25 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
     return () => window.clearInterval(id);
   }, [site.hero.countdownIso]);
 
-  // 1-to-1 cursor-synced golden stage spotlight + smooth idle drift
+  // 1-to-1 cursor-synced golden stage spotlight + smooth idle drift (gated by IntersectionObserver, zero getBoundingClientRect inside RAF)
   useEffect(() => {
     const heroEl = heroRef.current;
     if (!heroEl) return;
 
-    const getStageRect = () => {
-      const stageEl = stageRef.current;
-      if (stageEl && stageEl.clientWidth > 0 && stageEl.clientHeight > 0) {
-        return stageEl.getBoundingClientRect();
-      }
-      return heroEl.getBoundingClientRect();
+    const cachedRect = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      top: 0,
+      left: 0,
+    };
+
+    const updateCachedRect = () => {
+      const targetEl = stageRef.current && stageRef.current.clientWidth > 0 ? stageRef.current : heroEl;
+      const rect = targetEl.getBoundingClientRect();
+      cachedRect.width = rect.width || window.innerWidth;
+      cachedRect.height = rect.height || window.innerHeight;
+      cachedRect.top = rect.top;
+      cachedRect.left = rect.left;
     };
 
     const applySpot = (x: number, y: number) => {
@@ -538,41 +586,135 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       heroEl.style.setProperty('--my', `${y.toFixed(1)}px`);
     };
 
-    const rectInit = getStageRect();
-    applySpot(rectInit.width * 0.5, rectInit.height * 0.44);
+    updateCachedRect();
+    applySpot(cachedRect.width * 0.5, cachedRect.height * 0.44);
     spotStateRef.current.initialized = true;
 
+    let isHeroVisible = true;
+    let isPointerInside = false;
+    let lastScrollTime = 0;
+    let pointerRafId = 0;
+    let rectRafId = 0;
+    let idleRafId = 0;
+    let pendingClientX = 0;
+    let pendingClientY = 0;
+
+    spotStateRef.current.idleSince = 0;
+
     const handlePointerMove = (e: PointerEvent) => {
-      const rect = getStageRect();
-      if (e.clientY >= rect.top - 40 && e.clientY <= rect.bottom + 40) {
-        applySpot(e.clientX - rect.left, e.clientY - rect.top);
-        spotStateRef.current.idleSince = performance.now();
+      if (!isHeroVisible || e.pointerType === 'touch') return;
+      pendingClientX = e.clientX;
+      pendingClientY = e.clientY;
+
+      if (!pointerRafId) {
+        pointerRafId = window.requestAnimationFrame(() => {
+          pointerRafId = 0;
+          const relX = pendingClientX - cachedRect.left;
+          const relY = pendingClientY - cachedRect.top;
+          if (
+            relX >= 0 &&
+            relX <= cachedRect.width &&
+            relY >= 0 &&
+            relY <= cachedRect.height
+          ) {
+            isPointerInside = true;
+            spotStateRef.current.idleSince = performance.now();
+            applySpot(relX, relY);
+          } else {
+            isPointerInside = false;
+            spotStateRef.current.idleSince = 0;
+          }
+        });
       }
     };
 
-    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    const handlePointerLeave = () => {
+      isPointerInside = false;
+      spotStateRef.current.idleSince = 0;
+    };
 
-    let frameId = 0;
-    if (!prefersReduced) {
+    const onScrollOrResize = () => {
+      lastScrollTime = performance.now();
+      if (!isHeroVisible || rectRafId) return;
+      rectRafId = window.requestAnimationFrame(() => {
+        rectRafId = 0;
+        if (isHeroVisible) {
+          updateCachedRect();
+        }
+      });
+    };
+
+    const startIdleLoop = () => {
+      if (prefersReduced || idleRafId || !isHeroVisible) return;
       const tick = (t: number) => {
-        if (t - spotStateRef.current.idleSince > 3200) {
-          const rect = getStageRect();
-          const targetX = rect.width * (0.5 + 0.28 * Math.sin(t / 2800));
-          const targetY = rect.height * (0.44 + 0.1 * Math.cos(t / 2000));
-          const nextX = spotStateRef.current.x + (targetX - spotStateRef.current.x) * 0.04;
-          const nextY = spotStateRef.current.y + (targetY - spotStateRef.current.y) * 0.04;
+        if (!isHeroVisible) {
+          idleRafId = 0;
+          return;
+        }
+        const isActivelyScrolling = t - lastScrollTime < 110;
+        const shouldAutoSweep =
+          !isPointerInside || t - spotStateRef.current.idleSince > 1100;
+
+        if (!isActivelyScrolling && shouldAutoSweep) {
+          const targetX = cachedRect.width * (0.5 + 0.3 * Math.sin(t / 2100));
+          const targetY = cachedRect.height * (0.44 + 0.11 * Math.cos(t / 1550));
+          const nextX = spotStateRef.current.x + (targetX - spotStateRef.current.x) * 0.055;
+          const nextY = spotStateRef.current.y + (targetY - spotStateRef.current.y) * 0.055;
           applySpot(nextX, nextY);
         }
-        frameId = requestAnimationFrame(tick);
+        idleRafId = window.requestAnimationFrame(tick);
       };
-      frameId = requestAnimationFrame(tick);
-    }
+      idleRafId = window.requestAnimationFrame(tick);
+    };
+
+    const stopIdleLoop = () => {
+      if (idleRafId) {
+        window.cancelAnimationFrame(idleRafId);
+        idleRafId = 0;
+      }
+    };
+
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              isHeroVisible = Boolean(entry?.isIntersecting);
+              if (isHeroVisible) {
+                updateCachedRect();
+                startIdleLoop();
+              } else {
+                stopIdleLoop();
+              }
+            },
+            { threshold: 0.02 }
+          )
+        : null;
+
+    io?.observe(heroEl);
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    heroEl.addEventListener('pointerleave', handlePointerLeave, { passive: true });
+    heroEl.addEventListener('mouseleave', handlePointerLeave, { passive: true });
+    document.addEventListener('mouseleave', handlePointerLeave, { passive: true });
+    window.addEventListener('blur', handlePointerLeave, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    startIdleLoop();
 
     return () => {
+      io?.disconnect();
       window.removeEventListener('pointermove', handlePointerMove);
-      if (frameId) cancelAnimationFrame(frameId);
+      heroEl.removeEventListener('pointerleave', handlePointerLeave);
+      heroEl.removeEventListener('mouseleave', handlePointerLeave);
+      document.removeEventListener('mouseleave', handlePointerLeave);
+      window.removeEventListener('blur', handlePointerLeave);
+      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('scroll', onScrollOrResize);
+      if (pointerRafId) window.cancelAnimationFrame(pointerRafId);
+      if (rectRafId) window.cancelAnimationFrame(rectRafId);
+      stopIdleLoop();
     };
-  }, [prefersReduced]);
+  }, [prefersReduced, isMobile]);
 
   const fmt = (n: number, pad = false) => {
     const raw = pad ? String(n).padStart(2, '0') : String(n);
@@ -583,6 +725,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
     <header
       id="hero"
       ref={heroRef}
+      data-mobile-max-pan={isMobile ? maxPanPx : 0}
       style={
         isMobile && maxPanPx > 0
           ? {
@@ -612,7 +755,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
             : 'contents'
         }
       >
-        {/* Inline SVG exterior-only silhouette filter */}
+        {/* Inline SVG exterior-only silhouette filter — merges Assamese matra & conjunct contours before outlining */}
         <svg
           aria-hidden="true"
           className="absolute w-0 h-0 pointer-events-none"
@@ -648,9 +791,12 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
         {/* Night Stage Photography with CMS-controlled overall darkness */}
         {!imgFailed && site.hero.backgroundImage && (
           <img
+            key={site.hero.backgroundImage}
             ref={imgRef}
             src={site.hero.backgroundImage}
             alt="Matia Anchalik Rongali Bihu evening stage illuminated with warm golden spotlights"
+            fetchPriority="high"
+            decoding="async"
             referrerPolicy="no-referrer"
             onLoad={(e) => {
               const target = e.currentTarget;
@@ -673,7 +819,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
 
         {/* Interactive stage spotlight scrim + CMS-controlled bottom gradient fade */}
         <div
-          className="absolute inset-0 pointer-events-none transition-all duration-300"
+          className="absolute inset-0 pointer-events-none"
           style={{
             background: `radial-gradient(circle clamp(200px, 34vw, 520px) at var(--mx, 50%) var(--my, 44%), rgba(211, 163, 71, 0.30) 0%, rgba(185, 138, 46, 0.12) 38%, transparent 72%), linear-gradient(180deg, rgba(17, 8, 7, ${topFadeAlpha}) 0%, rgba(17, 8, 7, ${midFadeAlpha}) 45%, rgba(17, 8, 7, ${lowerFadeAlpha}) 90%, rgba(17, 8, 7, ${bottomEdgeAlpha}) 100%)`,
           }}
@@ -709,7 +855,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
               fontFamily: '"Noto Serif Bengali", serif',
               fontWeight: 600,
               fontSize: 'clamp(28px, 7.4vw, 118px)',
-              filter: 'drop-shadow(0 0 24px rgba(211, 163, 71, 0.45))',
+              textShadow: '0 0 22px rgba(211, 163, 71, 0.42)',
             }}
           >
             <span className="block">{site.hero.line1}</span>

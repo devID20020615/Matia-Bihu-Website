@@ -85,10 +85,96 @@ export type SectionKey =
   | 'artists'
   | 'reels'
   | 'moments'
+  | 'tickets'
   | 'custom_blocks'
   | 'committee'
   | 'faq'
   | 'footer';
+
+export type TicketBookingStatus = 'pending' | 'sent' | 'checked_in' | 'cancelled';
+
+export interface TicketDesignConfig {
+  eventTitle: string;
+  eventSubtitle: string;
+  eventDate: string;
+  gateTime: string;
+  venue: string;
+  footerNote: string;
+  featuredArtistName: string;
+  featuredArtistNight: string;
+  singerPhotoUrl: string;
+  singerPhotoFit: 'cover' | 'contain';
+  singerPhotoPosX: number; // 0-100
+  singerPhotoPosY: number; // 0-100
+  logoUrl: string;
+  bgFrom: string;
+  bgTo: string;
+  accentColor: string;
+  badgeColor: string;
+  textColor: string;
+  showLogo: boolean;
+  showSingerPhoto: boolean;
+  showBarcode: boolean;
+  showPrice: boolean;
+}
+
+export interface TicketingConfig {
+  bookingOpen: boolean;
+  closedMessage: LocalizedText;
+  chapterLabel: LocalizedText;
+  headingPrefix: LocalizedText;
+  headingItalic: LocalizedText;
+  subtitle: LocalizedText;
+  ticketPrefix: string;
+  design: TicketDesignConfig;
+}
+
+export interface CmsTicketTierRecord {
+  id: string;
+  name: LocalizedText;
+  description: LocalizedText;
+  price: number; // 0 = Free Entry
+  entryZone: string;
+  eventNight: LocalizedText;
+  perks: string[];
+  capacity: number;
+  bookedCount: number;
+  badgeColor: string;
+  featured: boolean;
+  status: ContentStatus;
+  visible: boolean;
+  order: number;
+  updatedAt?: unknown;
+  updatedBy?: string;
+}
+
+export interface TicketBookingRecord {
+  id: string;
+  ticketId: string;
+  verificationHash: string;
+  fullName: string;
+  phone: string; // 10-digit normalized Indian mobile number
+  email: string;
+  village: string;
+  tierId: string;
+  tierName: string;
+  entryZone: string;
+  eventNight: string;
+  unitPrice: number;
+  quantity: number;
+  totalAmount: number;
+  utrReference: string;
+  status: TicketBookingStatus;
+  source: 'public' | 'walk_in';
+  whatsappSentAt?: unknown;
+  whatsappSentBy?: string;
+  checkedInAt?: unknown;
+  checkedInBy?: string;
+  checkedInByName?: string;
+  notes?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
 
 export interface FaqItemConfig {
   id: string;
@@ -251,6 +337,7 @@ export interface SiteStateData {
   };
   announcementBar: AnnouncementBarConfig;
   promoPopup: PromoPopupConfig;
+  ticketing?: TicketingConfig;
   updatedAt?: unknown;
   updatedBy?: string;
   updatedByEmail?: string;
@@ -275,6 +362,7 @@ export interface CmsReelRecord {
   id: string;
   shortcode: string;
   url: string;
+  videoUrl?: string;
   platform: 'instagram' | 'youtube' | 'facebook';
   caption: LocalizedText;
   fallbackImage: string;
@@ -503,6 +591,7 @@ export function getDefaultSiteState(): SiteStateData {
       { id: 'nav-story', label: { ...UI_COPY.nav.story }, href: '#about', visible: true },
       { id: 'nav-artists', label: { ...UI_COPY.nav.artists }, href: '#artists', visible: true },
       { id: 'nav-moments', label: { ...UI_COPY.nav.moments }, href: '#moments', visible: true },
+      { id: 'nav-tickets', label: { en: 'Tickets', as: 'পাছ / টিকট' }, href: '#tickets', visible: true },
       { id: 'nav-committee', label: { ...UI_COPY.nav.committee }, href: '#team', visible: true },
       { id: 'nav-contact', label: { ...UI_COPY.nav.contact }, href: '#contact', visible: true },
     ],
@@ -512,10 +601,11 @@ export function getDefaultSiteState(): SiteStateData {
       { id: 'sec-artists', key: 'artists', label: 'Hosted Artists Roster', visible: true, order: 2 },
       { id: 'sec-reels', key: 'reels', label: 'Instagram Reels Carousel', visible: true, order: 3 },
       { id: 'sec-moments', key: 'moments', label: 'Moments Photographic Archive', visible: true, order: 4 },
-      { id: 'sec-blocks', key: 'custom_blocks', label: 'Custom Notices & Blocks', visible: true, order: 5 },
-      { id: 'sec-committee', key: 'committee', label: 'Organizing Committee', visible: true, order: 6 },
-      { id: 'sec-faq', key: 'faq', label: 'Frequently Asked Questions (FAQ)', visible: true, order: 7 },
-      { id: 'sec-footer', key: 'footer', label: 'Night Stage Footer & Contact', visible: true, order: 8 },
+      { id: 'sec-tickets', key: 'tickets', label: 'Event Passes & Ticket Booking', visible: true, order: 5 },
+      { id: 'sec-blocks', key: 'custom_blocks', label: 'Custom Notices & Blocks', visible: true, order: 6 },
+      { id: 'sec-committee', key: 'committee', label: 'Organizing Committee', visible: true, order: 7 },
+      { id: 'sec-faq', key: 'faq', label: 'Frequently Asked Questions (FAQ)', visible: true, order: 8 },
+      { id: 'sec-footer', key: 'footer', label: 'Night Stage Footer & Contact', visible: true, order: 9 },
     ],
     socialPlatforms: [
       {
@@ -571,7 +661,135 @@ export function getDefaultSiteState(): SiteStateData {
       ctaUrl: '#about',
       imageUrl: IMAGES.heroStage,
     },
+    ticketing: getDefaultTicketingConfig(),
   };
+}
+
+export function getDefaultTicketingConfig(): TicketingConfig {
+  const defaultArtistPhoto = ARTISTS[0]?.image || IMAGES.heroStage;
+  return {
+    bookingOpen: true,
+    closedMessage: {
+      en: 'Online pass requests are currently closed. Please check with the Matia Bihu Committee desk at the festival ground.',
+      as: 'অনলাইন পাছ অনুৰোধ বৰ্তমান বন্ধ আছে। অনুগ্ৰহ কৰি মাটিয়া বিহু সমিতিৰ কাৰ্যালয়ত যোগাযোগ কৰক।',
+    },
+    chapterLabel: {
+      en: 'OFFICIAL PASSES',
+      as: 'সাংস্কৃতিক সন্ধিয়াৰ পাছ',
+    },
+    headingPrefix: {
+      en: 'Reserve Your',
+      as: 'সংগ্ৰহ কৰক আপোনাৰ',
+    },
+    headingItalic: {
+      en: 'Festival Pass',
+      as: 'বিহু সন্ধিয়াৰ পাছ',
+    },
+    subtitle: {
+      en: 'Request verified digital e-ticket passes for the 51st Matia Anchalik Rongali Bihu Sanmilani cultural evenings. Confirmed QR passes are delivered directly on WhatsApp.',
+      as: '৫১ সংখ্যক মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনীৰ সাংস্কৃতিক সন্ধিয়াৰ বাবে ডিজিটেল ই-টিকট অনুৰোধ কৰক। নিশ্চিত হোৱা কিউ-আৰ পাছ পোনে পোনে হোৱাটছএপত প্ৰেৰণ কৰা হ’ব।',
+    },
+    ticketPrefix: 'MARBS-2027',
+    design: {
+      eventTitle: 'Matia Anchalik Rongali Bihu Sanmilani',
+      eventSubtitle: '51ST CULTURAL NIGHT · OFFICIAL E-TICKET',
+      eventDate: '16–18 April 2027',
+      gateTime: '5:30 PM IST',
+      venue: 'Matia Open-Sky Stage, Goalpara, Assam',
+      footerNote: 'Present this QR pass at the Matia Entry Gate for single-scan verification. Keep your screen brightness high.',
+      featuredArtistName: 'Papon & Star Cultural Lineup',
+      featuredArtistNight: 'GRAND BOHAG MUSICAL NIGHT',
+      singerPhotoUrl: defaultArtistPhoto,
+      singerPhotoFit: 'cover',
+      singerPhotoPosX: 50,
+      singerPhotoPosY: 24,
+      logoUrl: IMAGES.officialLogo,
+      bgFrom: '#170d0b',
+      bgTo: '#2c1310',
+      accentColor: '#d3a347',
+      badgeColor: '#8a151e',
+      textColor: '#efe5ce',
+      showLogo: true,
+      showSingerPhoto: true,
+      showBarcode: true,
+      showPrice: true,
+    },
+  };
+}
+
+export function getDefaultTicketTiers(): CmsTicketTierRecord[] {
+  return [
+    {
+      id: 'tier-general-entry',
+      name: { en: 'General Entry', as: 'সাধাৰণ প্ৰৱেশ পাছ' },
+      description: {
+        en: 'Open-sky festival ground standing & lawn access for Bihu dances, Husori, and the evening musical concert.',
+        as: 'বিহু নৃত্য, হুঁচৰি আৰু সাংস্কৃতিক সন্ধিয়াৰ মুকলি মঞ্চ উপভোগৰ বাবে সাধাৰণ প্ৰৱেশ।',
+      },
+      price: 0,
+      entryZone: 'Gate B · Open Lawn',
+      eventNight: { en: '16–18 April 2027 · All Nights', as: '১৬–১৮ এপ্ৰিল ২০২৭ · সকলো নিশা' },
+      perks: [
+        'Verified QR digital pass on WhatsApp',
+        'Access to Open-Sky Main Stage & Cultural Ground',
+        'Fast-track QR scan at Gate B',
+      ],
+      capacity: 1000,
+      bookedCount: 0,
+      badgeColor: '#5c4b3b',
+      featured: false,
+      status: 'published',
+      visible: true,
+      order: 0,
+    },
+    {
+      id: 'tier-vip-front-row',
+      name: { en: 'VIP Front Row', as: 'ভি-আই-পি সন্মুখৰ আসন' },
+      description: {
+        en: 'Reserved cushioned seating closest to the Matia main stage with dedicated priority lane entry and traditional welcome.',
+        as: 'মঞ্চৰ একেবাৰে সন্মুখত সংৰক্ষিত আসন আৰু পৃথক ভি-আই-পি প্ৰৱেশ দ্বাৰ।',
+      },
+      price: 499,
+      entryZone: 'Gate A · VIP Front Row',
+      eventNight: { en: '18 April 2027 · Grand Finale Night', as: '১৮ এপ্ৰিল ২০২৭ · সামৰণি সাংস্কৃতিক নিশা' },
+      perks: [
+        'Guaranteed front-row reserved seating facing the stage',
+        'Priority QR entry lane at Gate A (no queue)',
+        'Official commemorative Gamosa & hospitality badge',
+        'Dedicated VIP parking assistance near Matia ground',
+      ],
+      capacity: 150,
+      bookedCount: 0,
+      badgeColor: '#8a151e',
+      featured: true,
+      status: 'published',
+      visible: true,
+      order: 1,
+    },
+    {
+      id: 'tier-family-pass',
+      name: { en: 'Family Enclosure Pass', as: 'পৰিয়ালৰ সংৰক্ষিত পাছ' },
+      description: {
+        en: 'Comfortable seated enclosure designed for elders and families enjoying the full Bohag Bihu cultural evening together.',
+        as: 'জ্যেষ্ঠ নাগৰিক আৰু পৰিয়ালৰ সদস্যসকলৰ বাবে আৰামদায়ক সংৰক্ষিত আসন।',
+      },
+      price: 299,
+      entryZone: 'Gate A · Family Gallery',
+      eventNight: { en: '17–18 April 2027 · Cultural Evenings', as: '১৭–১৮ এপ্ৰিল ২০২৭ · সাংস্কৃতিক সন্ধিয়া' },
+      perks: [
+        'Seated Family Gallery with clear elevated stage view',
+        'Priority entry for elders & children',
+        'Verified WhatsApp QR pass with multi-guest support',
+      ],
+      capacity: 300,
+      bookedCount: 0,
+      badgeColor: '#b98a2e',
+      featured: false,
+      status: 'published',
+      visible: true,
+      order: 2,
+    },
+  ];
 }
 
 export function getDefaultArtists(): CmsArtistRecord[] {
@@ -594,6 +812,7 @@ export function getDefaultReels(): CmsReelRecord[] {
     id: r.id,
     shortcode: r.shortcode,
     url: r.url,
+    videoUrl: r.videoUrl ?? '',
     platform: 'instagram',
     caption: { ...r.caption },
     fallbackImage: r.fallbackImage,
@@ -656,6 +875,7 @@ export const SECTION_ANCHOR_MAP: Record<SectionKey, string> = {
   artists: '#artists',
   reels: '#moments',
   moments: '#moments',
+  tickets: '#tickets',
   custom_blocks: '#notices',
   committee: '#team',
   faq: '#faq',
@@ -679,6 +899,7 @@ export function getTargetSectionKeysForNavItem(
   if (hash === '#moments' || hash === '#reels' || hash === '#archive' || hash === '#gallery') {
     return ['moments', 'reels'];
   }
+  if (hash === '#tickets' || hash === '#passes' || hash === '#book') return ['tickets'];
   if (hash === '#team' || hash === '#committee') return ['committee'];
   if (hash === '#contact' || hash === '#footer') return ['footer'];
   if (hash === '#faq' || hash === '#questions') return ['faq'];
@@ -691,6 +912,7 @@ export function getTargetSectionKeysForNavItem(
     if (item.id === 'nav-story') return ['story'];
     if (item.id === 'nav-artists') return ['artists'];
     if (item.id === 'nav-moments') return ['moments', 'reels'];
+    if (item.id === 'nav-tickets') return ['tickets'];
     if (item.id === 'nav-committee') return ['committee'];
     if (item.id === 'nav-contact') return ['footer'];
   }

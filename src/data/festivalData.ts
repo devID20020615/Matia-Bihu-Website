@@ -32,6 +32,7 @@ export interface InstagramReelEntry {
   id: string;
   shortcode: string;
   url: string;
+  videoUrl?: string;
   caption: LocalizedText;
   fallbackImage: string;
 }
@@ -280,51 +281,56 @@ export const INSTAGRAM_REELS: InstagramReelEntry[] = [
     id: 'reel-1',
     shortcode: 'C6ImeXdyb7_',
     url: 'https://www.instagram.com/p/C6ImeXdyb7_/',
+    videoUrl: '/assets/reels/C6ImeXdyb7_.mp4',
     caption: {
       en: 'Papon live on stage — an unforgettable Rongali Bihu night in Matia',
       as: 'মাটিয়াৰ মঞ্চত পাপন — এক অবিস্মৰণীয় ৰঙালী বিহু সন্ধিয়া',
     },
-    fallbackImage: IMAGES.singerStageNight,
+    fallbackImage: '/assets/reels/C6ImeXdyb7_.jpg',
   },
   {
     id: 'reel-2',
     shortcode: 'C6IwWMGy2uL',
     url: 'https://www.instagram.com/p/C6IwWMGy2uL/',
+    videoUrl: '/assets/reels/C6IwWMGy2uL.mp4',
     caption: {
       en: 'Papon’s performance perfection & the sea of lights at Matia',
       as: 'পাপনৰ অনবদ্য পৰিৱেশন আৰু মাটিয়াৰ দৰ্শকৰ বিপুল উচ্ছ্বাস',
     },
-    fallbackImage: IMAGES.mainStageCrowd,
+    fallbackImage: '/assets/reels/C6IwWMGy2uL.jpg',
   },
   {
     id: 'reel-3',
     shortcode: 'C6JHLttJK3A',
     url: 'https://www.instagram.com/p/C6JHLttJK3A/',
+    videoUrl: '/assets/reels/C6JHLttJK3A.mp4',
     caption: {
       en: 'Sonali Jayanti — Matia Anchalik Rongali Bihu Bohagi Utsav procession',
       as: 'সোণালী জয়ন্তী — মাটিয়া আঞ্চলিক ৰঙালী বিহু বহাগী উৎসৱৰ শোভাযাত্ৰা',
     },
-    fallbackImage: IMAGES.communityBackstage,
+    fallbackImage: '/assets/reels/C6JHLttJK3A.jpg',
   },
   {
     id: 'reel-4',
     shortcode: 'Crp3M_-JZiJ',
     url: 'https://www.instagram.com/p/Crp3M_-JZiJ/',
+    videoUrl: '/assets/reels/Crp3M_-JZiJ.mp4',
     caption: {
       en: 'Live vocal night celebrating Bohag on the Matia Bihu stage',
       as: 'মাটিয়া বিহু মঞ্চত বহাগী সংগীত সন্ধিয়াৰ প্ৰাণৱন্ত পৰিৱেশন',
     },
-    fallbackImage: IMAGES.dancerMugaKopou,
+    fallbackImage: '/assets/reels/Crp3M_-JZiJ.jpg',
   },
   {
     id: 'reel-5',
     shortcode: 'DXg8cjTgZH6',
     url: 'https://www.instagram.com/p/DXg8cjTgZH6/',
+    videoUrl: '/assets/reels/DXg8cjTgZH6.mp4',
     caption: {
       en: 'Traditional Bihu dance, dhol & crimson gamosa on our open stage',
       as: 'মুকলি মঞ্চত ঢোল, ফুলাম গামোচা আৰু পৰম্পৰাগত বিহু নৃত্য',
     },
-    fallbackImage: IMAGES.husoriDholPepa,
+    fallbackImage: '/assets/reels/DXg8cjTgZH6.jpg',
   },
 ];
 
@@ -603,9 +609,9 @@ export const UI_COPY = {
   },
   footer: {
     kicker: { en: 'See you this Bohag', as: 'এই বহাগত লগ পাম' },
-    headingPrefix: { en: 'Come ', as: 'আহক ' },
-    headingItalic: { en: 'dance', as: 'নাচক' },
-    headingSuffix: { en: ' with us.', as: ' আমাৰ লগত।' },
+    headingPrefix: { en: 'Experience the ', as: 'মাটিয়াত অনুভৱ কৰক ' },
+    headingItalic: { en: 'spirit of Bohag', as: 'বহাগৰ প্ৰাণস্পন্দন' },
+    headingSuffix: { en: ' in Matia.', as: '।' },
     instagram: { en: 'Instagram', as: 'ইনষ্টাগ্ৰাম' },
     whatsapp: { en: 'WhatsApp', as: 'হোৱাটছএপ' },
     donate: { en: 'Donate (UPI)', as: 'বৰঙণি (UPI)' },

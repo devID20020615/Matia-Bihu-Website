@@ -169,23 +169,31 @@ export function sanitizePublicSiteForDisplay(site: SiteStateData): SiteStateData
       ...site.committeeSection,
       subtitle: cleanLocalized(site.committeeSection.subtitle),
     },
-    footer: {
-      ...site.footer,
-      place: cleanLocalized(site.footer.place),
-      faq: site.footer.faq
-        ? {
-            ...site.footer.faq,
-            chapterLabel: cleanLocalized(site.footer.faq.chapterLabel),
-            headingPrefix: cleanLocalized(site.footer.faq.headingPrefix),
-            headingItalic: cleanLocalized(site.footer.faq.headingItalic),
-            items: (site.footer.faq.items || []).map((item) => ({
-              ...item,
-              question: cleanLocalized(item.question),
-              answer: cleanLocalized(item.answer),
-            })),
-          }
-        : undefined,
-    },
+    footer: (() => {
+      const isLegacyHeading =
+        (site.footer.headingPrefix?.en || '').trim().toLowerCase() === 'come' &&
+        (site.footer.headingItalic?.en || '').trim().toLowerCase() === 'dance';
+      return {
+        ...site.footer,
+        headingPrefix: isLegacyHeading ? UI_COPY.footer.headingPrefix : cleanLocalized(site.footer.headingPrefix),
+        headingItalic: isLegacyHeading ? UI_COPY.footer.headingItalic : cleanLocalized(site.footer.headingItalic),
+        headingSuffix: isLegacyHeading ? UI_COPY.footer.headingSuffix : cleanLocalized(site.footer.headingSuffix),
+        place: cleanLocalized(site.footer.place),
+        faq: site.footer.faq
+          ? {
+              ...site.footer.faq,
+              chapterLabel: cleanLocalized(site.footer.faq.chapterLabel),
+              headingPrefix: cleanLocalized(site.footer.faq.headingPrefix),
+              headingItalic: cleanLocalized(site.footer.faq.headingItalic),
+              items: (site.footer.faq.items || []).map((item) => ({
+                ...item,
+                question: cleanLocalized(item.question),
+                answer: cleanLocalized(item.answer),
+              })),
+            }
+          : undefined,
+      };
+    })(),
     navigation: (site.navigation || []).map((nav) => ({
       ...nav,
       href: sanitizeSafeHref(nav.href, '#'),
@@ -205,6 +213,16 @@ export function sanitizePublicSiteForDisplay(site: SiteStateData): SiteStateData
       ctaUrl: site.promoPopup.ctaUrl ? sanitizeSafeHref(site.promoPopup.ctaUrl, '#') : '',
       imageUrl: sanitizeSafeMediaUrl(site.promoPopup.imageUrl),
     },
+    ticketing: site.ticketing
+      ? {
+          ...site.ticketing,
+          design: {
+            ...site.ticketing.design,
+            singerPhotoUrl: sanitizeSafeMediaUrl(site.ticketing.design.singerPhotoUrl),
+            logoUrl: sanitizeSafeMediaUrl(site.ticketing.design.logoUrl, '/logo.png') || '/logo.png',
+          },
+        }
+      : undefined,
   };
 }
 

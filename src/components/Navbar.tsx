@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import { Language, UI_COPY } from '../data/festivalData';
 import { SiteStateData, getEffectiveNavigationLinks } from '../types/cms';
+import { useSmoothScroll } from '../context/SmoothScrollContext';
 
 interface NavbarProps {
   lang: Language;
@@ -29,6 +30,8 @@ export function Navbar({
 }: NavbarProps) {
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const scrolledRef = useRef(false);
+  const { scrollToTarget } = useSmoothScroll();
 
   // Single source of truth: filters out any navigation link whose target section is hidden in CMS
   const navLinks = useMemo(
@@ -39,12 +42,30 @@ export function Navbar({
 
   useEffect(() => {
     if (isPreview) return;
-    const onScroll = () => {
-      setScrolled(window.scrollY > Math.min(window.innerHeight * 0.78, 520));
+    let rafId = 0;
+
+    const evaluateScroll = () => {
+      rafId = 0;
+      const threshold = Math.min(window.innerHeight * 0.78, 520);
+      const nextScrolled = window.scrollY > threshold;
+      if (nextScrolled !== scrolledRef.current) {
+        scrolledRef.current = nextScrolled;
+        setScrolled(nextScrolled);
+      }
     };
-    onScroll();
+
+    const onScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(evaluateScroll);
+      }
+    };
+
+    evaluateScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [isPreview]);
 
   useEffect(() => {
@@ -60,12 +81,23 @@ export function Navbar({
     };
   }, [drawerOpen]);
 
+  const handleAnchorClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string, closeDrawer = false) => {
+    if (closeDrawer) {
+      setDrawerOpen(false);
+    }
+    const trimmed = href.trim();
+    if (trimmed.startsWith('#') || trimmed.startsWith('/#')) {
+      e.preventDefault();
+      scrollToTarget(trimmed, { offset: -60 });
+    }
+  };
+
   return (
     <>
       <header
         className={`${isPreview ? 'sticky' : 'fixed'} ${
           hasAnnouncement && !scrolled ? 'top-[34px]' : 'top-0'
-        } left-0 right-0 z-40 transition-all duration-300 ${
+        } left-0 right-0 z-40 transition-colors duration-300 ${
           scrolled
             ? 'bg-[var(--bg)]/94 text-[var(--ink)] border-b border-[var(--line)] backdrop-blur-md'
             : 'bg-gradient-to-b from-[#110807]/80 to-transparent text-[#efe5ce]'
@@ -76,17 +108,13 @@ export function Navbar({
           {/* Zone 1: Official Crest + Single-line Brand Wordmark */}
           <a
             href="#hero"
-            onClick={(e) => {
-              if (!document.getElementById('hero')) {
-                e.preventDefault();
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }
-            }}
+            onClick={(e) => handleAnchorClick(e, '#hero')}
             className="inline-flex items-center gap-2 sm:gap-2.5 font-kicker whitespace-nowrap min-w-0 shrink hover:opacity-80 transition-opacity"
           >
             <img
               src={site.logoUrl || '/logo.png'}
               alt="Matia Anchalik Rongali Bihu Sanmilani logo"
+              decoding="async"
               onError={(e) => {
                 if (!e.currentTarget.src.endsWith('/logo.png')) {
                   e.currentTarget.src = '/logo.png';
@@ -117,6 +145,7 @@ export function Navbar({
                     href={item.href}
                     target={isExternal ? '_blank' : undefined}
                     rel={isExternal ? 'noopener noreferrer' : undefined}
+                    onClick={!isExternal ? (e) => handleAnchorClick(e, item.href) : undefined}
                     className="relative py-1 whitespace-nowrap shrink-0 transition-opacity hover:opacity-70 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-[1px] after:w-full after:bg-[var(--crimson)] after:scale-x-0 after:origin-left after:transition-transform after:duration-200 hover:after:scale-x-100"
                   >
                     {item.label[lang] || item.label.en}
@@ -190,6 +219,7 @@ export function Navbar({
                     <img
                       src={site.logoUrl || '/logo.png'}
                       alt="Matia Anchalik Rongali Bihu Sanmilani logo"
+                      decoding="async"
                       onError={(e) => {
                         if (!e.currentTarget.src.endsWith('/logo.png')) {
                           e.currentTarget.src = '/logo.png';
@@ -225,7 +255,11 @@ export function Navbar({
                           href={item.href}
                           target={isExternal ? '_blank' : undefined}
                           rel={isExternal ? 'noopener noreferrer' : undefined}
-                          onClick={() => setDrawerOpen(false)}
+                          onClick={(e) =>
+                            !isExternal
+                              ? handleAnchorClick(e, item.href, true)
+                              : setDrawerOpen(false)
+                          }
                           className="flex items-baseline justify-between gap-3 py-3 sm:py-3.5 border-b border-[var(--line)] font-editorial text-2xl sm:text-3xl hover:text-[var(--crimson)] transition-colors"
                         >
                           <span className="break-words">{item.label[lang] || item.label.en}</span>

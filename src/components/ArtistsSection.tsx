@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -20,9 +20,21 @@ interface ArtistsSectionProps {
 
 export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSectionProps) {
   const prefersReduced = useReducedMotion();
-  const [hoveredArtist, setHoveredArtist] = useState<CmsArtistRecord | null>(null);
+  const [hoveredArtistId, setHoveredArtistId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const rosterRef = useRef<HTMLDivElement>(null);
+  const pointerPosRef = useRef<{ x: number; y: number; active: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+  });
+
+  // Always resolve the active artist directly from the current artists list by ID
+  const hoveredArtist =
+    hoveredArtistId !== null
+      ? artists.find((a) => a.id === hoveredArtistId) ?? null
+      : null;
 
   const rawX = useMotionValue(0);
   const rawY = useMotionValue(0);
@@ -32,12 +44,51 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
   const springX = useSpring(rawX, springConfig);
   const springY = useSpring(rawY, springConfig);
 
+  // Preload artist portrait images so rapid row-to-row hover switches are instant
   useEffect(() => {
-    if (!hoveredArtist) return;
-    const onScroll = () => setHoveredArtist(null);
+    artists.forEach((artist) => {
+      if (artist.image) {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = artist.image;
+      }
+    });
+  }, [artists]);
+
+  // Keep the floating preview synchronized with whichever row is under the cursor during smooth scroll
+  useEffect(() => {
+    if (!hoveredArtistId) return;
+    let rafId = 0;
+
+    const syncUnderCursorOnScroll = () => {
+      rafId = 0;
+      if (!pointerPosRef.current.active) {
+        setHoveredArtistId(null);
+        return;
+      }
+      const { x, y } = pointerPosRef.current;
+      if (x <= 0 && y <= 0) {
+        setHoveredArtistId(null);
+        return;
+      }
+      const elUnderCursor = document.elementFromPoint(x, y);
+      const rowEl = elUnderCursor?.closest('[data-artist-id]') as HTMLElement | null;
+      const nextId = rowEl?.getAttribute('data-artist-id') || null;
+      setHoveredArtistId((prev) => (prev !== nextId ? nextId : prev));
+    };
+
+    const onScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(syncUnderCursorOnScroll);
+      }
+    };
+
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [hoveredArtist]);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [hoveredArtistId]);
 
   const computeClampedPos = (clientX: number, clientY: number) => {
     const cardW = Math.min(window.innerWidth * 0.22, 250);
@@ -58,13 +109,15 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
     return { x: clampedX, y: clampedY };
   };
 
-  const handleRowPointerEnter = (
-    e: React.PointerEvent<HTMLDivElement>,
-    artist: CmsArtistRecord
+  const updatePointerAndArtist = (
+    clientX: number,
+    clientY: number,
+    artistId: string,
+    wasAlreadyHovering: boolean
   ) => {
-    if (e.pointerType === 'touch') return;
-    const pos = computeClampedPos(e.clientX, e.clientY);
-    if (!hoveredArtist) {
+    pointerPosRef.current = { x: clientX, y: clientY, active: true };
+    const pos = computeClampedPos(clientX, clientY);
+    if (!wasAlreadyHovering) {
       rawX.jump(pos.x);
       rawY.jump(pos.y);
       springX.jump(pos.x);
@@ -73,7 +126,15 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
       rawX.set(pos.x);
       rawY.set(pos.y);
     }
-    setHoveredArtist(artist);
+    setHoveredArtistId((prev) => (prev !== artistId ? artistId : prev));
+  };
+
+  const handleRowPointerEnter = (
+    e: React.PointerEvent<HTMLDivElement>,
+    artist: CmsArtistRecord
+  ) => {
+    if (e.pointerType === 'touch') return;
+    updatePointerAndArtist(e.clientX, e.clientY, artist.id, hoveredArtistId !== null);
   };
 
   const handleRowPointerMove = (
@@ -81,20 +142,12 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
     artist: CmsArtistRecord
   ) => {
     if (e.pointerType === 'touch') return;
-    const pos = computeClampedPos(e.clientX, e.clientY);
-    if (!hoveredArtist) {
-      rawX.jump(pos.x);
-      rawY.jump(pos.y);
-      springX.jump(pos.x);
-      springY.jump(pos.y);
-      setHoveredArtist(artist);
-    } else {
-      rawX.set(pos.x);
-      rawY.set(pos.y);
-      if (hoveredArtist.id !== artist.id) {
-        setHoveredArtist(artist);
-      }
-    }
+    updatePointerAndArtist(e.clientX, e.clientY, artist.id, hoveredArtistId !== null);
+  };
+
+  const clearHover = () => {
+    pointerPosRef.current.active = false;
+    setHoveredArtistId(null);
   };
 
   const formatIdx = (i: number) => {
@@ -139,16 +192,20 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
         </motion.h2>
 
         <div
+          ref={rosterRef}
           className="border-t border-[var(--line-strong)]"
-          onPointerLeave={() => setHoveredArtist(null)}
+          onPointerLeave={clearHover}
+          onMouseLeave={clearHover}
         >
           {artists.map((artist, idx) => {
             const isExpanded = expandedId === artist.id;
+            const isHovered = hoveredArtistId === artist.id;
             const imgBroken = !artist.image || failedImages[artist.id];
 
             return (
               <div
                 key={artist.id}
+                data-artist-id={artist.id}
                 className="border-b border-[var(--line)]"
                 onPointerEnter={(e) => handleRowPointerEnter(e, artist)}
                 onPointerMove={(e) => handleRowPointerMove(e, artist)}
@@ -164,7 +221,13 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
                   </span>
 
                   <span className="min-w-0">
-                    <span className="block font-editorial font-medium text-[clamp(22px,3.6vw,54px)] leading-[1.08] transition-transform duration-300 ease-out group-hover:translate-x-2 sm:group-hover:translate-x-3 group-hover:italic group-hover:text-[var(--crimson)] break-words">
+                    <span
+                      className={`block font-editorial font-medium text-[clamp(22px,3.6vw,54px)] leading-[1.08] transition-transform duration-300 ease-out break-words ${
+                        isHovered
+                          ? 'translate-x-2 sm:translate-x-3 italic text-[var(--crimson)]'
+                          : 'group-hover:translate-x-2 sm:group-hover:translate-x-3 group-hover:italic group-hover:text-[var(--crimson)]'
+                      }`}
+                    >
                       {artist.name[lang] || artist.name.en}
                     </span>
                     <span className="sm:hidden block font-kicker text-[10px] text-[var(--mute)] mt-1 truncate">
@@ -199,6 +262,8 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
                             <img
                               src={artist.image}
                               alt={`${artist.name.en} at Matia Rongali Bihu`}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               onError={() =>
                                 setFailedImages((prev) => ({
@@ -235,7 +300,11 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
           })}
 
           {/* Closing Editorial Tribute Line: "And Many More…" */}
-          <div className="py-7 md:py-9 pl-0 sm:pl-[42px] md:pl-[58px] flex flex-col sm:flex-row sm:items-baseline justify-between gap-3 border-b border-[var(--line-strong)]">
+          <div
+            onPointerEnter={clearHover}
+            onMouseEnter={clearHover}
+            className="py-7 md:py-9 pl-0 sm:pl-[42px] md:pl-[58px] flex flex-col sm:flex-row sm:items-baseline justify-between gap-3 border-b border-[var(--line-strong)]"
+          >
             <p className="font-editorial italic font-medium text-[clamp(24px,3.2vw,46px)] leading-tight text-[var(--crimson)]">
               {site.artistsSection.andManyMore[lang] || UI_COPY.artists.andManyMore[lang]}
             </p>
@@ -246,7 +315,7 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
         </div>
       </div>
 
-      {/* Floating Cursor-Synced Portrait Card */}
+      {/* Floating Cursor-Synced Portrait Card (instant keyed content swap without mode="wait" deadlock) */}
       <motion.div
         style={{
           x: springX,
@@ -255,44 +324,48 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
         }}
         className="fixed left-0 top-0 z-40 pointer-events-none"
       >
-        <AnimatePresence mode="wait">
+        <AnimatePresence>
           {showFloatingPreview && hoveredArtist && (
             <motion.div
-              key={hoveredArtist.id}
+              key="floating-artist-preview-card"
               initial={{ opacity: 0, scale: 0.93 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
               className="relative aspect-[3/4] w-full overflow-hidden border border-[var(--line-strong)] bg-[var(--surface)] shadow-2xl"
             >
-              {hoveredArtist.image && !failedImages[hoveredArtist.id] ? (
-                <img
-                  src={hoveredArtist.image}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  onError={() =>
-                    setFailedImages((prev) => ({
-                      ...prev,
-                      [hoveredArtist.id]: true,
-                    }))
-                  }
-                  className="w-full h-full object-cover object-top"
-                />
-              ) : (
-                <CulturalArchivalPlate
-                  motif={hoveredArtist.motif}
-                  tone={hoveredArtist.tone}
-                  title={hoveredArtist.name[lang]}
-                  subtitle={hoveredArtist.role[lang]}
-                />
-              )}
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#110807]/90 via-[#110807]/45 to-transparent p-3.5 text-[#efe5ce]">
-                <p className="font-editorial text-lg leading-tight text-[#efe5ce]">
-                  {hoveredArtist.name[lang] || hoveredArtist.name.en}
-                </p>
-                <p className="font-kicker text-[10px] text-[#d3a347] mt-0.5">
-                  {hoveredArtist.role[lang] || hoveredArtist.role.en}
-                </p>
+              <div key={hoveredArtist.id} className="w-full h-full">
+                {hoveredArtist.image && !failedImages[hoveredArtist.id] ? (
+                  <img
+                    key={hoveredArtist.image}
+                    src={hoveredArtist.image}
+                    alt=""
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedImages((prev) => ({
+                        ...prev,
+                        [hoveredArtist.id]: true,
+                      }))
+                    }
+                    className="w-full h-full object-cover object-top"
+                  />
+                ) : (
+                  <CulturalArchivalPlate
+                    motif={hoveredArtist.motif}
+                    tone={hoveredArtist.tone}
+                    title={hoveredArtist.name[lang]}
+                    subtitle={hoveredArtist.role[lang]}
+                  />
+                )}
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#110807]/90 via-[#110807]/45 to-transparent p-3.5 text-[#efe5ce]">
+                  <p className="font-editorial text-lg leading-tight text-[#efe5ce]">
+                    {hoveredArtist.name[lang] || hoveredArtist.name.en}
+                  </p>
+                  <p className="font-kicker text-[10px] text-[#d3a347] mt-0.5">
+                    {hoveredArtist.role[lang] || hoveredArtist.role.en}
+                  </p>
+                </div>
               </div>
             </motion.div>
           )}

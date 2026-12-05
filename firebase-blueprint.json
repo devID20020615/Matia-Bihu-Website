@@ -21,6 +21,7 @@
         "donation": { "type": "object", "description": "UPI ID, payee name, suggested amounts, and bilingual modal copy" },
         "announcementBar": { "type": "object", "description": "Top announcement banner settings" },
         "promoPopup": { "type": "object", "description": "Promotional popup modal settings" },
+        "ticketing": { "type": "object", "description": "Event ticketing toggle, section copy, and live digital e-ticket pass design configuration" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update" },
         "updatedBy": { "type": "string", "maxLength": 128, "description": "UID of admin who last updated this state" },
         "updatedByEmail": { "type": "string", "maxLength": 200, "description": "Email of admin who last updated this state" }
@@ -198,6 +199,61 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["label", "snapshot", "publishedBy", "publishedByEmail", "createdAt"]
+    },
+    "CmsTicketTier": {
+      "title": "CmsTicketTier",
+      "description": "Configurable event pass tier (e.g. General Entry, VIP Front Row, Family Pass) with pricing, perks, zone, and live seat capacity.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "object", "description": "Localized tier name { en, as }" },
+        "description": { "type": "object", "description": "Localized description { en, as }" },
+        "price": { "type": "number", "description": "Price in INR (0 = Free Entry)" },
+        "entryZone": { "type": "string", "maxLength": 80 },
+        "eventNight": { "type": "object", "description": "Localized event night/date { en, as }" },
+        "perks": { "type": "array", "description": "List of tier benefits" },
+        "capacity": { "type": "number" },
+        "bookedCount": { "type": "number" },
+        "badgeColor": { "type": "string", "maxLength": 32 },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft", "archived"] },
+        "visible": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["name", "description", "price", "entryZone", "eventNight", "perks", "capacity", "bookedCount", "badgeColor", "featured", "status", "visible", "order", "updatedAt", "updatedBy"]
+    },
+    "TicketBooking": {
+      "title": "TicketBooking",
+      "description": "PII-isolated attendee pass booking and gate check-in record keyed by unique Ticket ID (e.g., MARBS-2027-XXXX).",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "maxLength": 40 },
+        "verificationHash": { "type": "string", "maxLength": 32 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 16 },
+        "email": { "type": "string", "maxLength": 160 },
+        "village": { "type": "string", "maxLength": 120 },
+        "tierId": { "type": "string", "maxLength": 80 },
+        "tierName": { "type": "string", "maxLength": 120 },
+        "entryZone": { "type": "string", "maxLength": 80 },
+        "eventNight": { "type": "string", "maxLength": 120 },
+        "unitPrice": { "type": "number" },
+        "quantity": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "utrReference": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "sent", "checked_in", "cancelled"] },
+        "source": { "type": "string", "enum": ["public", "walk_in"] },
+        "whatsappSentAt": { "type": "string", "format": "date-time" },
+        "whatsappSentBy": { "type": "string", "maxLength": 128 },
+        "checkedInAt": { "type": "string", "format": "date-time" },
+        "checkedInBy": { "type": "string", "maxLength": 128 },
+        "checkedInByName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "verificationHash", "fullName", "phone", "tierId", "tierName", "unitPrice", "quantity", "totalAmount", "status", "source", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -244,6 +300,14 @@
     "/cms_revisions/{revisionId}": {
       "schema": { "$ref": "#/entities/SiteRevision" },
       "description": "Published configuration snapshots for version history and rollback."
+    },
+    "/cms_ticket_tiers/{tierId}": {
+      "schema": { "$ref": "#/entities/CmsTicketTier" },
+      "description": "Publicly readable event pass tiers with capacity and live booked counts."
+    },
+    "/ticket_bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/TicketBooking" },
+      "description": "PII-isolated attendee pass bookings (public create-only; staff read/manage/check-in)."
     }
   }
 }

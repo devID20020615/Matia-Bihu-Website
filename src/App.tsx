@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { motion, useReducedMotion, useScroll, useSpring } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion, useScroll } from 'motion/react';
 import { Language } from './data/festivalData';
 import { CmsProvider, useCms } from './context/CmsContext';
+import { SmoothScrollProvider } from './context/SmoothScrollContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GamosaWeaveDivider } from './components/AssameseAnimations';
 import { AnnouncementRibbon, PromoPopupModal } from './components/AnnouncementAndPopup';
@@ -10,6 +11,7 @@ import { HeroStage } from './components/HeroStage';
 import { StorySection } from './components/StorySection';
 import { ArtistsSection } from './components/ArtistsSection';
 import { MomentsSection } from './components/MomentsSection';
+import { TicketsSection } from './components/TicketsSection';
 import { CustomBlocksSection } from './components/CustomBlocksSection';
 import { CommitteeSection } from './components/CommitteeSection';
 import { FaqSection } from './components/FaqSection';
@@ -27,6 +29,7 @@ import {
   CmsCustomBlockRecord,
   CmsMomentRecord,
   CmsReelRecord,
+  CmsTicketTierRecord,
   SiteStateData,
   isSectionEffectivelyVisible,
 } from './types/cms';
@@ -38,6 +41,7 @@ interface PublicSiteViewProps {
   moments: CmsMomentRecord[];
   committee: CmsCommitteeRecord[];
   blocks: CmsCustomBlockRecord[];
+  ticketTiers: CmsTicketTierRecord[];
   onOpenAdmin?: () => void;
   isPreview?: boolean;
 }
@@ -67,6 +71,58 @@ function buildAppearanceVars(site: SiteStateData, theme: 'light' | 'dark'): Reac
   } as React.CSSProperties;
 }
 
+function BrandedLoadingScreen() {
+  return (
+    <motion.div
+      key="marbs-branded-loader"
+      initial={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+      className="fixed inset-0 z-[100] bg-[#110807] text-[#efe5ce] flex flex-col items-center justify-center px-6 select-none"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading Matia Anchalik Rongali Bihu Sanmilani"
+    >
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(circle clamp(180px, 32vw, 420px) at 50% 46%, rgba(211, 163, 71, 0.16) 0%, rgba(138, 21, 30, 0.08) 45%, transparent 75%)',
+        }}
+      />
+
+      <div className="relative z-10 flex flex-col items-center text-center max-w-md">
+        <img
+          src="/logo.png"
+          alt="Matia Anchalik Rongali Bihu Sanmilani Official Crest"
+          className="w-16 h-16 sm:w-20 sm:h-20 object-contain mb-5 drop-shadow-[0_0_16px_rgba(211,163,71,0.38)]"
+        />
+
+        <p
+          className="text-[#d3a347] text-2xl sm:text-3xl leading-snug font-semibold tracking-wide"
+          style={{ fontFamily: '"Noto Serif Bengali", "Cormorant Garamond", serif' }}
+        >
+          মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনী
+        </p>
+
+        <p className="font-kicker text-[#efe5ce]/75 mt-2 tracking-[0.22em]">
+          MATIA, GOALPARA, ASSAM
+        </p>
+
+        {/* Muga Gold Woven Loading Progress Bar */}
+        <div className="mt-7 w-44 h-[2px] bg-[#efe5ce]/15 overflow-hidden relative">
+          <motion.div
+            className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-[#d3a347] to-transparent"
+            animate={{ x: ['-100%', '200%'] }}
+            transition={{ duration: 1.15, repeat: Infinity, ease: 'easeInOut' }}
+          />
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
 function PublicSiteView({
   site: rawSite,
   artists: rawArtists,
@@ -74,6 +130,7 @@ function PublicSiteView({
   moments: rawMoments,
   committee,
   blocks,
+  ticketTiers,
   onOpenAdmin,
   isPreview = false,
 }: PublicSiteViewProps) {
@@ -87,14 +144,14 @@ function PublicSiteView({
     return saved === 'dark' ? 'dark' : 'light';
   });
   const [donateOpen, setDonateOpen] = useState(false);
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
 
   const prefersReduced = useReducedMotion();
   const { scrollYProgress } = useScroll();
-  const readingBarScale = useSpring(scrollYProgress, {
-    stiffness: 180,
-    damping: 32,
-    restDelta: 0.001,
-  });
+
+  useEffect(() => {
+    setAnnouncementDismissed(false);
+  }, [site.announcementBar.enabled, site.announcementBar.text.en, site.announcementBar.text.as]);
 
   useEffect(() => {
     if (!isPreview) {
@@ -131,6 +188,10 @@ function PublicSiteView({
   const showHero = isSectionEffectivelyVisible(site, 'hero', visibilityOpts);
   const showReels = isSectionEffectivelyVisible(site, 'reels', visibilityOpts);
   const showMoments = isSectionEffectivelyVisible(site, 'moments', visibilityOpts);
+  const effectiveHasAnnouncement =
+    site.announcementBar.enabled &&
+    !announcementDismissed &&
+    Boolean(site.announcementBar.text[lang] || site.announcementBar.text.en);
 
   // Avoid rendering MomentsSection twice since reels & moments live in the same editorial chapter
   let renderedMomentsBlock = false;
@@ -148,33 +209,39 @@ function PublicSiteView({
   };
 
   return (
-    <div
-      style={appearanceStyle}
-      className={`${theme === 'dark' ? 'dark' : ''} min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] selection:bg-[var(--crimson)] selection:text-[#efe5ce]`}
-    >
-      {!prefersReduced && !isPreview && (
-        <motion.div
-          aria-hidden="true"
-          style={{ scaleX: readingBarScale, transformOrigin: '0% 50%' }}
-          className="fixed top-0 left-0 right-0 h-[2px] bg-[var(--crimson)] z-50 pointer-events-none"
+    <SmoothScrollProvider enabled={!isPreview && !prefersReduced}>
+      <div
+        style={appearanceStyle}
+        className={`${theme === 'dark' ? 'dark' : ''} min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] selection:bg-[var(--crimson)] selection:text-[#efe5ce]`}
+      >
+        {!prefersReduced && !isPreview && (
+          <motion.div
+            aria-hidden="true"
+            style={{ scaleX: scrollYProgress, transformOrigin: '0% 50%' }}
+            className="fixed top-0 left-0 right-0 h-[2px] bg-[var(--crimson)] z-50 pointer-events-none will-change-transform"
+          />
+        )}
+
+        <div className="paper-grain" aria-hidden="true" />
+
+        <AnnouncementRibbon
+          lang={lang}
+          config={site.announcementBar}
+          dismissed={announcementDismissed}
+          onDismiss={() => setAnnouncementDismissed(true)}
         />
-      )}
 
-      <div className="paper-grain" aria-hidden="true" />
-
-      <AnnouncementRibbon lang={lang} config={site.announcementBar} />
-
-      <Navbar
-        lang={lang}
-        onToggleLang={handleToggleLang}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        onOpenDonate={() => setDonateOpen(true)}
-        site={site}
-        customBlocksCount={blocks.length}
-        hasAnnouncement={site.announcementBar.enabled}
-        isPreview={isPreview}
-      />
+        <Navbar
+          lang={lang}
+          onToggleLang={handleToggleLang}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          onOpenDonate={() => setDonateOpen(true)}
+          site={site}
+          customBlocksCount={blocks.length}
+          hasAnnouncement={effectiveHasAnnouncement}
+          isPreview={isPreview}
+        />
 
       <main className={`flex-1 ${!showHero && !isPreview ? 'pt-[60px]' : ''}`}>
         {sortedSections.map((sec) => {
@@ -247,6 +314,20 @@ function PublicSiteView({
                 />
               );
             }
+            case 'tickets': {
+              chapterCounter += 1;
+              const num = formatChapterNum(chapterCounter);
+              return (
+                <TicketsSection
+                  key={sec.id}
+                  lang={lang}
+                  site={site}
+                  tiers={ticketTiers}
+                  chapterNum={num}
+                  isPreview={isPreview}
+                />
+              );
+            }
             case 'custom_blocks':
               return (
                 <CustomBlocksSection key={sec.id} lang={lang} blocks={blocks} />
@@ -296,7 +377,8 @@ function PublicSiteView({
         config={site.promoPopup}
         forcePreview={isPreview}
       />
-    </div>
+      </div>
+    </SmoothScrollProvider>
   );
 }
 
@@ -308,17 +390,21 @@ function AppRouter() {
     publishedMoments,
     publishedCommittee,
     publishedBlocks,
+    publishedTicketTiers,
+    publicLoaded,
     workingDraft,
     allArtists,
     allReels,
     allMoments,
     allCommittee,
     allBlocks,
+    allTicketTiers,
   } = useCms();
 
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')
   );
+  const [heroPhotoReady, setHeroPhotoReady] = useState(false);
 
   useEffect(() => {
     const onPopState = () => {
@@ -327,6 +413,41 @@ function AppRouter() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  // Once live Firestore CMS data has loaded, preload the resolved hero image before dismissing the branded loading screen
+  useEffect(() => {
+    if (!publicLoaded) return;
+
+    const heroUrl = publishedSite.hero.backgroundImage;
+    if (!heroUrl) {
+      setHeroPhotoReady(true);
+      return;
+    }
+
+    let settled = false;
+    const finish = () => {
+      if (!settled) {
+        settled = true;
+        setHeroPhotoReady(true);
+      }
+    };
+
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = finish;
+    img.onerror = finish;
+    img.src = heroUrl;
+
+    if (img.complete) {
+      finish();
+      return;
+    }
+
+    const timer = window.setTimeout(finish, 1800);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [publicLoaded, publishedSite.hero.backgroundImage]);
 
   const navigateTo = (path: string) => {
     if (window.location.pathname !== path) {
@@ -343,6 +464,7 @@ function AppRouter() {
     const previewMoments = allMoments.filter((m) => m.status !== 'archived' && m.visible);
     const previewCommittee = allCommittee.filter((c) => c.status !== 'archived' && c.visible);
     const previewBlocks = allBlocks.filter((b) => b.status !== 'archived' && b.visible);
+    const previewTicketTiers = allTicketTiers.filter((t) => t.status !== 'archived' && t.visible);
 
     return (
       <AdminShell
@@ -355,6 +477,7 @@ function AppRouter() {
             moments={previewMoments.length > 0 ? previewMoments : publishedMoments}
             committee={previewCommittee.length > 0 ? previewCommittee : publishedCommittee}
             blocks={previewBlocks}
+            ticketTiers={previewTicketTiers.length > 0 ? previewTicketTiers : publishedTicketTiers}
             isPreview
           />
         )}
@@ -362,16 +485,27 @@ function AppRouter() {
     );
   }
 
+  const isPublicReady = publicLoaded && heroPhotoReady;
+
   return (
-    <PublicSiteView
-      site={publishedSite}
-      artists={publishedArtists}
-      reels={publishedReels}
-      moments={publishedMoments}
-      committee={publishedCommittee}
-      blocks={publishedBlocks}
-      onOpenAdmin={() => navigateTo('/admin')}
-    />
+    <>
+      <AnimatePresence mode="wait">
+        {!isPublicReady && <BrandedLoadingScreen />}
+      </AnimatePresence>
+
+      {isPublicReady && (
+        <PublicSiteView
+          site={publishedSite}
+          artists={publishedArtists}
+          reels={publishedReels}
+          moments={publishedMoments}
+          committee={publishedCommittee}
+          blocks={publishedBlocks}
+          ticketTiers={publishedTicketTiers}
+          onOpenAdmin={() => navigateTo('/admin')}
+        />
+      )}
+    </>
   );
 }
 

@@ -33,8 +33,25 @@
 }
 
 html {
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   background-color: var(--bg);
+}
+
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
 }
 
 body {
@@ -83,23 +100,41 @@ html[lang="as"] .font-kicker {
   text-wrap: balance;
 }
 
-/* Tactile Muga paper grain overlay */
+/* Tactile Muga paper grain overlay — static GPU-composited stipple pattern (zero runtime SVG feTurbulence filter overhead on scroll) */
 .paper-grain {
   position: fixed;
   inset: 0;
   z-index: 60;
   pointer-events: none;
-  opacity: 0.055;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.045;
+  contain: strict;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  background-image: radial-gradient(rgba(28, 16, 12, 0.28) 0.65px, transparent 0.65px),
+    radial-gradient(rgba(185, 138, 46, 0.22) 0.65px, transparent 0.65px);
+  background-size: 18px 18px;
+  background-position: 0 0, 9px 9px;
 }
 
-/* Hero spotlight calligraphy: exterior-only unified outline + cursor-synced mask */
+.dark .paper-grain {
+  opacity: 0.04;
+  background-image: radial-gradient(rgba(239, 229, 206, 0.26) 0.65px, transparent 0.65px),
+    radial-gradient(rgba(211, 163, 71, 0.2) 0.65px, transparent 0.65px);
+}
+
+/* Hero spotlight calligraphy: exterior-only unified outline cached on its own static GPU texture */
 .bihu-glyph-outline {
   color: #d3a347;
   filter: url(#bihu-clean-outline);
+  contain: paint;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  will-change: transform;
 }
 
 .bihu-spotlight-mask {
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
   mask-image: radial-gradient(
     circle clamp(150px, 22vw, 350px) at var(--mx, 50%) var(--my, 44%),
     #000 0%,

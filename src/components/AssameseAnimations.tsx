@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
+import { motion, useInView, useReducedMotion, useScroll, useTransform } from 'motion/react';
 
 /**
  * Static woven Assamese Phulam Gamosa divider.
@@ -210,58 +210,64 @@ const PETAL_SPECS: PetalSpec[] = [
 /**
  * Sparse drifting Kopou Phul (কপৌ ফুল — Foxtail Orchid) petals.
  * Layered unobtrusively over dark stage canvases using GPU-composited transforms only.
+ * Automatically pauses/unmounts petals when the host section is off-screen.
  */
 export function KopouPetalsCanvas({ density = 'hero' }: { density?: 'hero' | 'footer' }) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const prefersReduced = useReducedMotion();
+  const isInView = useInView(containerRef, { amount: 0.02 });
+
   if (prefersReduced) return null;
 
   const petals = density === 'footer' ? PETAL_SPECS.slice(0, 4) : PETAL_SPECS;
 
   return (
     <div
+      ref={containerRef}
       className="absolute inset-0 overflow-hidden pointer-events-none select-none z-[2]"
       aria-hidden="true"
     >
-      {petals.map((petal) => (
-        <motion.div
-          key={petal.id}
-          style={{ left: petal.leftPct, top: '-28px' }}
-          className="absolute"
-          initial={{ y: '-5vh', x: 0, opacity: 0, rotate: petal.rotateStart }}
-          animate={{
-            y: ['0vh', '105vh'],
-            x: [0, petal.driftX, petal.driftX * 0.4, petal.driftX * 1.15],
-            opacity: [0, 0.52, 0.45, 0],
-            rotate: [petal.rotateStart, petal.rotateEnd],
-          }}
-          transition={{
-            duration: petal.duration,
-            delay: petal.delay,
-            repeat: Infinity,
-            ease: 'linear',
-          }}
-        >
-          <svg
-            width={petal.size}
-            height={petal.size * 1.25}
-            viewBox="0 0 24 30"
-            fill="none"
+      {isInView &&
+        petals.map((petal) => (
+          <motion.div
+            key={petal.id}
+            style={{ left: petal.leftPct, top: '-28px' }}
+            className="absolute will-change-transform"
+            initial={{ y: '-5vh', x: 0, opacity: 0, rotate: petal.rotateStart }}
+            animate={{
+              y: ['0vh', '105vh'],
+              x: [0, petal.driftX, petal.driftX * 0.4, petal.driftX * 1.15],
+              opacity: [0, 0.52, 0.45, 0],
+              rotate: [petal.rotateStart, petal.rotateEnd],
+            }}
+            transition={{
+              duration: petal.duration,
+              delay: petal.delay,
+              repeat: Infinity,
+              ease: 'linear',
+            }}
           >
-            {/* Foxtail orchid petal silhouette */}
-            <path
-              d="M12 1C16.8 5.2 21 11.4 19.8 18.2C18.8 23.6 15.2 27.6 12 29C8.8 27.6 5.2 23.6 4.2 18.2C3 11.4 7.2 5.2 12 1Z"
-              fill={petal.tint}
-              fillOpacity="0.62"
-            />
-            <path
-              d="M12 6C13.6 11 13.6 18 12 24"
-              stroke="#fff4e0"
-              strokeWidth="0.8"
-              strokeOpacity="0.45"
-            />
-          </svg>
-        </motion.div>
-      ))}
+            <svg
+              width={petal.size}
+              height={petal.size * 1.25}
+              viewBox="0 0 24 30"
+              fill="none"
+            >
+              {/* Foxtail orchid petal silhouette */}
+              <path
+                d="M12 1C16.8 5.2 21 11.4 19.8 18.2C18.8 23.6 15.2 27.6 12 29C8.8 27.6 5.2 23.6 4.2 18.2C3 11.4 7.2 5.2 12 1Z"
+                fill={petal.tint}
+                fillOpacity="0.62"
+              />
+              <path
+                d="M12 6C13.6 11 13.6 18 12 24"
+                stroke="#fff4e0"
+                strokeWidth="0.8"
+                strokeOpacity="0.45"
+              />
+            </svg>
+          </motion.div>
+        ))}
     </div>
   );
 }

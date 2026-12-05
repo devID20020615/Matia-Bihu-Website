@@ -12,6 +12,7 @@ import {
   Menu,
   Monitor,
   Moon,
+  QrCode,
   Save,
   Send,
   Settings,
@@ -19,6 +20,8 @@ import {
   ShieldAlert,
   Smartphone,
   Sun,
+  Ticket,
+  TicketCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -26,12 +29,15 @@ import { useCms } from '../../context/CmsContext';
 import { FIREBASE_PROJECT_INFO, formatFirebaseAuthError } from '../../firebase';
 import { ActivityLogsTab } from './ActivityLogsTab';
 import { ContentTab } from './ContentTab';
+import { GateScannerTab } from './GateScannerTab';
 import { LayoutTab } from './LayoutTab';
 import { MediaLibraryTab } from './MediaLibraryTab';
 import { OverviewTab } from './OverviewTab';
 import { RevisionsPanel } from './RevisionsPanel';
 import { SettingsTab } from './SettingsTab';
 import { SocialTab } from './SocialTab';
+import { TicketBookingsTab } from './TicketBookingsTab';
+import { TicketsDesignerTab } from './TicketsDesignerTab';
 import { UsersTab } from './UsersTab';
 
 interface AdminShellProps {
@@ -42,6 +48,9 @@ interface AdminShellProps {
 type AdminTabId =
   | 'overview'
   | 'content'
+  | 'tickets_designer'
+  | 'ticket_bookings'
+  | 'gate_scanner'
   | 'media'
   | 'social'
   | 'layout'
@@ -58,6 +67,9 @@ const ALL_NAV_ITEMS: {
 }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, access: 'all' },
   { id: 'content', label: 'Content', icon: FileText, access: 'all' },
+  { id: 'tickets_designer', label: 'Tickets & Pass Designer', icon: Ticket, access: 'all' },
+  { id: 'ticket_bookings', label: 'Ticket Bookings', icon: TicketCheck, access: 'all' },
+  { id: 'gate_scanner', label: 'Gate QR Scanner', icon: QrCode, access: 'all' },
   { id: 'media', label: 'Media Library', icon: ImageIcon, access: 'all' },
   { id: 'social', label: 'Social Media', icon: Share2, access: 'all' },
   { id: 'layout', label: 'Pages & Layout', icon: Layers, access: 'all' },
@@ -494,6 +506,9 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
             />
           )}
           {safeActiveTab === 'content' && <ContentTab onToast={showToast} />}
+          {safeActiveTab === 'tickets_designer' && <TicketsDesignerTab onToast={showToast} />}
+          {safeActiveTab === 'ticket_bookings' && <TicketBookingsTab onToast={showToast} />}
+          {safeActiveTab === 'gate_scanner' && <GateScannerTab onToast={showToast} />}
           {safeActiveTab === 'media' && <MediaLibraryTab onToast={showToast} />}
           {safeActiveTab === 'social' && <SocialTab onToast={showToast} />}
           {safeActiveTab === 'layout' && <LayoutTab onToast={showToast} />}

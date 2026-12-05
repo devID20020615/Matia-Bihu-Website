@@ -13,6 +13,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   query,
@@ -34,6 +35,13 @@ import {
 } from '../firebase';
 import { sanitizeSafeHref, sanitizeSafeMediaUrl } from '../utils/locationSanitizer';
 import {
+  computeTicketHash,
+  generateUniqueTicketId,
+  isValidIndianMobile,
+  normalizeIndianPhone,
+  parseTicketQrPayload,
+} from '../utils/ticketUtils';
+import {
   ActivityChangeDiff,
   ActivityLogRecord,
   AdminInviteRecord,
@@ -45,16 +53,43 @@ import {
   CmsMediaRecord,
   CmsMomentRecord,
   CmsReelRecord,
+  CmsTicketTierRecord,
   ContentStatus,
   SiteRevisionRecord,
   SiteStateData,
+  TicketBookingRecord,
+  TicketBookingStatus,
   getDefaultArtists,
   getDefaultCommittee,
   getDefaultMoments,
   getDefaultReels,
   getDefaultSiteState,
+  getDefaultTicketTiers,
+  getDefaultTicketingConfig,
   makeSafeId,
 } from '../types/cms';
+
+export interface PublicTicketBookingInput {
+  fullName: string;
+  phone: string;
+  email?: string;
+  village?: string;
+  tier: CmsTicketTierRecord;
+  quantity: number;
+  utrReference?: string;
+}
+
+export interface WalkInTicketInput {
+  fullName: string;
+  phone: string;
+  email?: string;
+  village?: string;
+  tier: CmsTicketTierRecord;
+  quantity: number;
+  utrReference?: string;
+  notes?: string;
+  markCheckedIn?: boolean;
+}
 
 export interface CmsContextValue {
   // Auth & RBAC
@@ -77,6 +112,7 @@ export interface CmsContextValue {
   publishedMoments: CmsMomentRecord[];
   publishedCommittee: CmsCommitteeRecord[];
   publishedBlocks: CmsCustomBlockRecord[];
+  publishedTicketTiers: CmsTicketTierRecord[];
   isDbSeeded: boolean;
   publicLoaded: boolean;
 
@@ -93,6 +129,8 @@ export interface CmsContextValue {
   allMoments: CmsMomentRecord[];
   allCommittee: CmsCommitteeRecord[];
   allBlocks: CmsCustomBlockRecord[];
+  allTicketTiers: CmsTicketTierRecord[];
+  ticketBookings: TicketBookingRecord[];
   mediaLibrary: CmsMediaRecord[];
   adminUsers: AdminUserRecord[];
   adminInvites: AdminInviteRecord[];
@@ -134,6 +172,19 @@ export interface CmsContextValue {
   saveCustomBlock: (item: CmsCustomBlockRecord) => Promise<void>;
   deleteCustomBlock: (item: CmsCustomBlockRecord) => Promise<void>;
   reorderCustomBlocks: (ordered: CmsCustomBlockRecord[]) => Promise<void>;
+
+  // Ticketing Tiers & Bookings CRUD
+  saveTicketTier: (item: CmsTicketTierRecord) => Promise<void>;
+  deleteTicketTier: (item: CmsTicketTierRecord) => Promise<void>;
+  reorderTicketTiers: (ordered: CmsTicketTierRecord[]) => Promise<void>;
+  seedDefaultTicketTiers: () => Promise<void>;
+  submitPublicTicketBooking: (input: PublicTicketBookingInput) => Promise<TicketBookingRecord>;
+  issueWalkInTicket: (input: WalkInTicketInput) => Promise<TicketBookingRecord>;
+  markBookingWhatsappSent: (booking: TicketBookingRecord) => Promise<void>;
+  updateTicketBookingStatus: (booking: TicketBookingRecord, status: TicketBookingStatus, notes?: string) => Promise<void>;
+  checkInTicketBooking: (booking: TicketBookingRecord) => Promise<void>;
+  deleteTicketBooking: (booking: TicketBookingRecord) => Promise<void>;
+  lookupTicketBooking: (queryText: string) => Promise<TicketBookingRecord | null>;
 
   // Media CRUD
   addMediaAsset: (asset: Omit<CmsMediaRecord, 'id' | 'createdAt' | 'uploadedBy'>) => Promise<CmsMediaRecord>;
@@ -297,14 +348,35 @@ function normalizeSectionsWithDefaults(
     return defSections;
   }
   const cloned = rawSections.map((s) => ({ ...s }));
-  const hasFaq = cloned.some((s) => s.key === 'faq');
-  if (!hasFaq) {
+  let mutated = false;
+
+  if (!cloned.some((s) => s.key === 'tickets')) {
+    const defTicketsSec = defSections.find((s) => s.key === 'tickets') || {
+      id: 'sec-tickets',
+      key: 'tickets' as const,
+      label: 'Event Passes & Ticket Booking',
+      visible: true,
+      order: 5,
+    };
+    const momentsIdx = cloned.findIndex((s) => s.key === 'moments');
+    const footerIdx = cloned.findIndex((s) => s.key === 'footer');
+    if (momentsIdx >= 0) {
+      cloned.splice(momentsIdx + 1, 0, { ...defTicketsSec });
+    } else if (footerIdx >= 0) {
+      cloned.splice(footerIdx, 0, { ...defTicketsSec });
+    } else {
+      cloned.push({ ...defTicketsSec });
+    }
+    mutated = true;
+  }
+
+  if (!cloned.some((s) => s.key === 'faq')) {
     const defFaqSec = defSections.find((s) => s.key === 'faq') || {
       id: 'sec-faq',
       key: 'faq' as const,
       label: 'Frequently Asked Questions (FAQ)',
       visible: true,
-      order: 7,
+      order: 8,
     };
     const footerIdx = cloned.findIndex((s) => s.key === 'footer');
     if (footerIdx >= 0) {
@@ -312,7 +384,41 @@ function normalizeSectionsWithDefaults(
     } else {
       cloned.push({ ...defFaqSec });
     }
-    return cloned.map((s, idx) => ({ ...s, order: idx + 1 }));
+    mutated = true;
+  }
+
+  return mutated ? cloned.map((s, idx) => ({ ...s, order: idx })) : cloned;
+}
+
+function normalizeNavigationWithDefaults(
+  rawNav: SiteStateData['navigation'] | undefined,
+  defNav: SiteStateData['navigation']
+): SiteStateData['navigation'] {
+  if (!Array.isArray(rawNav) || rawNav.length === 0) {
+    return defNav;
+  }
+  const cloned = rawNav.map((n) => ({ ...n }));
+  const hasTickets = cloned.some(
+    (n) =>
+      n.id === 'nav-tickets' ||
+      (n.href || '').trim().toLowerCase() === '#tickets' ||
+      (n.href || '').trim().toLowerCase() === '#passes'
+  );
+  if (!hasTickets) {
+    const defTicketNav = defNav.find((n) => n.id === 'nav-tickets') || {
+      id: 'nav-tickets',
+      label: { en: 'Tickets', as: 'পাছ / টিকট' },
+      href: '#tickets',
+      visible: true,
+    };
+    const contactIdx = cloned.findIndex(
+      (n) => n.id === 'nav-contact' || (n.href || '').trim().toLowerCase() === '#contact'
+    );
+    if (contactIdx >= 0) {
+      cloned.splice(contactIdx, 0, { ...defTicketNav });
+    } else {
+      cloned.push({ ...defTicketNav });
+    }
   }
   return cloned;
 }
@@ -329,6 +435,22 @@ function mergeSiteStateWithDefaults(raw: Partial<SiteStateData> | null | undefin
     items: Array.isArray(rawFaq?.items) && rawFaq.items.length > 0 ? rawFaq.items : defFaq.items,
   };
 
+  const defTicketing = def.ticketing || getDefaultTicketingConfig();
+  const rawTicketing = raw.ticketing;
+  const mergedTicketing = {
+    ...defTicketing,
+    ...(rawTicketing || {}),
+    closedMessage: rawTicketing?.closedMessage || defTicketing.closedMessage,
+    chapterLabel: rawTicketing?.chapterLabel || defTicketing.chapterLabel,
+    headingPrefix: rawTicketing?.headingPrefix || defTicketing.headingPrefix,
+    headingItalic: rawTicketing?.headingItalic || defTicketing.headingItalic,
+    subtitle: rawTicketing?.subtitle || defTicketing.subtitle,
+    design: {
+      ...defTicketing.design,
+      ...(rawTicketing?.design || {}),
+    },
+  };
+
   const rawStoryFeatured = raw.story?.featuredImage;
   const isLegacyDefaultStoryPhoto =
     !rawStoryFeatured ||
@@ -340,6 +462,12 @@ function mergeSiteStateWithDefaults(raw: Partial<SiteStateData> | null | undefin
     !rawFigCaptionEn ||
     rawFigCaptionEn === 'Fig. 01 — Open-sky Bohag evening at the Matia Anchalik main stage, Goalpara' ||
     rawFigCaptionEn === 'Fig. 01 — Open-sky Rongali Bihu evening in Matia, Goalpara, Assam';
+
+  const rawFooterPrefixEn = (raw.footer?.headingPrefix?.en || '').trim();
+  const rawFooterItalicEn = (raw.footer?.headingItalic?.en || '').trim();
+  const isLegacyFooterHeading =
+    !rawFooterPrefixEn ||
+    (rawFooterPrefixEn.toLowerCase() === 'come' && rawFooterItalicEn.toLowerCase() === 'dance');
 
   return {
     version: typeof raw.version === 'number' ? raw.version : def.version,
@@ -359,6 +487,9 @@ function mergeSiteStateWithDefaults(raw: Partial<SiteStateData> | null | undefin
     footer: {
       ...def.footer,
       ...(raw.footer || {}),
+      headingPrefix: isLegacyFooterHeading ? def.footer.headingPrefix : raw.footer!.headingPrefix,
+      headingItalic: isLegacyFooterHeading ? def.footer.headingItalic : raw.footer!.headingItalic,
+      headingSuffix: isLegacyFooterHeading ? def.footer.headingSuffix : raw.footer!.headingSuffix,
       faq: mergedFaq,
     },
     appearance: {
@@ -368,12 +499,13 @@ function mergeSiteStateWithDefaults(raw: Partial<SiteStateData> | null | undefin
       dark: { ...def.appearance.dark, ...(raw.appearance?.dark || {}) },
       features: { ...def.appearance.features, ...(raw.appearance?.features || {}) },
     },
-    navigation: Array.isArray(raw.navigation) ? raw.navigation : def.navigation,
+    navigation: normalizeNavigationWithDefaults(raw.navigation, def.navigation),
     sections: normalizeSectionsWithDefaults(raw.sections, def.sections),
     socialPlatforms: Array.isArray(raw.socialPlatforms) ? raw.socialPlatforms : def.socialPlatforms,
     donation: { ...def.donation, ...(raw.donation || {}) },
     announcementBar: { ...def.announcementBar, ...(raw.announcementBar || {}) },
     promoPopup: { ...def.promoPopup, ...(raw.promoPopup || {}) },
+    ticketing: mergedTicketing,
     updatedAt: raw.updatedAt,
     updatedBy: raw.updatedBy,
     updatedByEmail: raw.updatedByEmail,
@@ -399,6 +531,7 @@ function sanitizeSiteSnapshot(state: SiteStateData, stripHugeInlineImages = fals
       donation: state.donation,
       announcementBar: state.announcementBar,
       promoPopup: state.promoPopup,
+      ticketing: state.ticketing || getDefaultTicketingConfig(),
     })
   ) as SiteStateData;
 
@@ -414,6 +547,18 @@ function sanitizeSiteSnapshot(state: SiteStateData, stripHugeInlineImages = fals
     }
     if (cleaned.promoPopup?.imageUrl?.startsWith('data:image/') && cleaned.promoPopup.imageUrl.length > 150_000) {
       cleaned.promoPopup.imageUrl = '';
+    }
+    if (
+      cleaned.ticketing?.design?.singerPhotoUrl?.startsWith('data:image/') &&
+      cleaned.ticketing.design.singerPhotoUrl.length > 150_000
+    ) {
+      cleaned.ticketing.design.singerPhotoUrl = '';
+    }
+    if (
+      cleaned.ticketing?.design?.logoUrl?.startsWith('data:image/') &&
+      cleaned.ticketing.design.logoUrl.length > 150_000
+    ) {
+      cleaned.ticketing.design.logoUrl = '';
     }
   }
 
@@ -440,6 +585,7 @@ function serializeSiteStateForWrite(state: SiteStateData, user: User) {
     donation: clean.donation,
     announcementBar: clean.announcementBar,
     promoPopup: clean.promoPopup,
+    ticketing: clean.ticketing || getDefaultTicketingConfig(),
     updatedAt: serverTimestamp(),
     updatedBy: user.uid,
     updatedByEmail: (user.email || '').slice(0, 200),
@@ -472,6 +618,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const defaultReels = useMemo(() => getDefaultReels(), []);
   const defaultMoments = useMemo(() => getDefaultMoments(), []);
   const defaultCommittee = useMemo(() => getDefaultCommittee(), []);
+  const defaultTicketTiers = useMemo(() => getDefaultTicketTiers(), []);
 
   // Auth state
   const [user, setUser] = useState<User | null>(null);
@@ -486,6 +633,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const [rawPublishedMoments, setRawPublishedMoments] = useState<CmsMomentRecord[] | null>(null);
   const [rawPublishedCommittee, setRawPublishedCommittee] = useState<CmsCommitteeRecord[] | null>(null);
   const [rawPublishedBlocks, setRawPublishedBlocks] = useState<CmsCustomBlockRecord[]>([]);
+  const [rawPublishedTicketTiers, setRawPublishedTicketTiers] = useState<CmsTicketTierRecord[] | null>(null);
   const [publicLoaded, setPublicLoaded] = useState(false);
   const [serverConfirmedEmpty, setServerConfirmedEmpty] = useState(false);
 
@@ -499,6 +647,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const [allMoments, setAllMoments] = useState<CmsMomentRecord[]>([]);
   const [allCommittee, setAllCommittee] = useState<CmsCommitteeRecord[]>([]);
   const [allBlocks, setAllBlocks] = useState<CmsCustomBlockRecord[]>([]);
+  const [allTicketTiers, setAllTicketTiers] = useState<CmsTicketTierRecord[]>([]);
+  const [ticketBookings, setTicketBookings] = useState<TicketBookingRecord[]>([]);
   const [mediaLibrary, setMediaLibrary] = useState<CmsMediaRecord[]>([]);
   const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
   const [adminInvites, setAdminInvites] = useState<AdminInviteRecord[]>([]);
@@ -517,9 +667,23 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  // Public Firestore listeners
+  // Public Firestore listeners — wait for live site_state/published and core collections before marking publicLoaded
   useEffect(() => {
     const unsubs: (() => void)[] = [];
+    const resolvedKeys = new Set<string>();
+    const requiredKeys = ['site', 'artists', 'reels', 'moments', 'committee'];
+
+    const markResolved = (key: string) => {
+      resolvedKeys.add(key);
+      if (requiredKeys.every((k) => resolvedKeys.has(k))) {
+        setPublicLoaded(true);
+      }
+    };
+
+    // Fail-safe timeout so offline or restricted networks never hang on the loading screen
+    const failSafeTimer = window.setTimeout(() => {
+      setPublicLoaded(true);
+    }, 3500);
 
     unsubs.push(
       onSnapshot(
@@ -528,19 +692,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           if (snap.exists()) {
             setRawPublishedSite(mergeSiteStateWithDefaults(snap.data() as Partial<SiteStateData>));
             setServerConfirmedEmpty(false);
-            setPublicLoaded(true);
+            markResolved('site');
           } else {
             setRawPublishedSite(null);
             if (!snap.metadata.fromCache) {
               setServerConfirmedEmpty(true);
-              setPublicLoaded(true);
+              markResolved('site');
             }
           }
         },
         (err) => {
           logSnapshotError(err, OperationType.GET, 'site_state/published');
           setServerConfirmedEmpty(false);
-          setPublicLoaded(true);
+          markResolved('site');
         }
       )
     );
@@ -554,8 +718,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
               .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsArtistRecord, 'id'>) }))
               .sort((a, b) => a.order - b.order)
           );
+          markResolved('artists');
         },
-        (err) => logSnapshotError(err, OperationType.LIST, 'cms_artists')
+        (err) => {
+          logSnapshotError(err, OperationType.LIST, 'cms_artists');
+          markResolved('artists');
+        }
       )
     );
 
@@ -568,8 +736,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
               .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsReelRecord, 'id'>) }))
               .sort((a, b) => a.order - b.order)
           );
+          markResolved('reels');
         },
-        (err) => logSnapshotError(err, OperationType.LIST, 'cms_reels')
+        (err) => {
+          logSnapshotError(err, OperationType.LIST, 'cms_reels');
+          markResolved('reels');
+        }
       )
     );
 
@@ -582,8 +754,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
               .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsMomentRecord, 'id'>) }))
               .sort((a, b) => a.order - b.order)
           );
+          markResolved('moments');
         },
-        (err) => logSnapshotError(err, OperationType.LIST, 'cms_moments')
+        (err) => {
+          logSnapshotError(err, OperationType.LIST, 'cms_moments');
+          markResolved('moments');
+        }
       )
     );
 
@@ -596,8 +772,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
               .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCommitteeRecord, 'id'>) }))
               .sort((a, b) => a.order - b.order)
           );
+          markResolved('committee');
         },
-        (err) => logSnapshotError(err, OperationType.LIST, 'cms_committee')
+        (err) => {
+          logSnapshotError(err, OperationType.LIST, 'cms_committee');
+          markResolved('committee');
+        }
       )
     );
 
@@ -610,12 +790,37 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
               .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCustomBlockRecord, 'id'>) }))
               .sort((a, b) => a.order - b.order)
           );
+          markResolved('blocks');
         },
-        (err) => logSnapshotError(err, OperationType.LIST, 'cms_blocks')
+        (err) => {
+          logSnapshotError(err, OperationType.LIST, 'cms_blocks');
+          markResolved('blocks');
+        }
       )
     );
 
-    return () => unsubs.forEach((u) => u());
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'cms_ticket_tiers'), where('status', '==', 'published'), where('visible', '==', true)),
+        (snap) => {
+          setRawPublishedTicketTiers(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsTicketTierRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+          markResolved('ticket_tiers');
+        },
+        (err) => {
+          logSnapshotError(err, OperationType.LIST, 'cms_ticket_tiers');
+          markResolved('ticket_tiers');
+        }
+      )
+    );
+
+    return () => {
+      window.clearTimeout(failSafeTimer);
+      unsubs.forEach((u) => u());
+    };
   }, []);
 
   // Auth listener & staff resolution
@@ -819,6 +1024,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       setAllMoments([]);
       setAllCommittee([]);
       setAllBlocks([]);
+      setAllTicketTiers([]);
+      setTicketBookings([]);
       setMediaLibrary([]);
       setAdminUsers([]);
       setAdminInvites([]);
@@ -930,6 +1137,34 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           );
         },
         (err) => logSnapshotError(err, OperationType.LIST, 'cms_media')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'cms_ticket_tiers'),
+        (snap) => {
+          setAllTicketTiers(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsTicketTierRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order)
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'cms_ticket_tiers')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'ticket_bookings'),
+        (snap) => {
+          setTicketBookings(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<TicketBookingRecord, 'id'>) }))
+              .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt))
+          );
+        },
+        (err) => logSnapshotError(err, OperationType.LIST, 'ticket_bookings')
       )
     );
 
@@ -1132,6 +1367,27 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             status: c.status,
             visible: c.visible,
             order: c.order,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        }
+
+        const tiersToWrite = getDefaultTicketTiers();
+        for (const t of tiersToWrite) {
+          batch.set(doc(db, 'cms_ticket_tiers', t.id), {
+            name: t.name,
+            description: t.description,
+            price: t.price,
+            entryZone: t.entryZone,
+            eventNight: t.eventNight,
+            perks: t.perks,
+            capacity: t.capacity,
+            bookedCount: t.bookedCount,
+            badgeColor: t.badgeColor,
+            featured: t.featured,
+            status: t.status,
+            visible: t.visible,
+            order: t.order,
             updatedAt: serverTimestamp(),
             updatedBy: user.uid,
           });
@@ -1387,6 +1643,17 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             promotedNames.push(`Block: ${b.title.en || b.id}`);
           }
         }
+        for (const t of allTicketTiers) {
+          if (t.status === 'draft') {
+            batch.update(doc(db, 'cms_ticket_tiers', t.id), {
+              status: 'published',
+              updatedAt: serverTimestamp(),
+              updatedBy: user.uid,
+            });
+            promotedCount += 1;
+            promotedNames.push(`Ticket Tier: ${t.name.en || t.id}`);
+          }
+        }
 
         await batch.commit();
 
@@ -1455,6 +1722,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       allMoments,
       allCommittee,
       allBlocks,
+      allTicketTiers,
       logActivity,
     ]
   );
@@ -2192,6 +2460,425 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [user, canManageUsers, logActivity]
   );
 
+  // ===== Ticketing Tiers & Bookings CRUD =====
+  const saveTicketTier = useCallback(
+    async (item: CmsTicketTierRecord) => {
+      if (!user) throw new Error('Not authenticated');
+      const id = item.id || makeSafeId('tier');
+      const existing = allTicketTiers.find((t) => t.id === id) || null;
+      const status: ContentStatus =
+        canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+          ? item.status
+          : 'draft';
+      const nextPayload = {
+        name: { en: (item.name.en || '').slice(0, 120), as: (item.name.as || '').slice(0, 120) },
+        description: {
+          en: (item.description.en || '').slice(0, 400),
+          as: (item.description.as || '').slice(0, 400),
+        },
+        price: Math.max(0, Math.min(100000, Math.round(Number(item.price) || 0))),
+        entryZone: (item.entryZone || 'Main Ground').slice(0, 80),
+        eventNight: {
+          en: (item.eventNight.en || '').slice(0, 120),
+          as: (item.eventNight.as || '').slice(0, 120),
+        },
+        perks: (item.perks || []).map((p) => String(p).trim().slice(0, 140)).filter(Boolean).slice(0, 12),
+        capacity: Math.max(1, Math.min(100000, Math.round(Number(item.capacity) || 100))),
+        bookedCount: Math.max(0, Math.min(100000, Math.round(Number(item.bookedCount) || 0))),
+        badgeColor: (item.badgeColor || '#8a151e').slice(0, 32),
+        featured: Boolean(item.featured),
+        status,
+        visible: Boolean(item.visible),
+        order: Math.max(0, Math.min(1000, Number(item.order) || 0)),
+      };
+      const diffs = computeFieldDiffs(
+        existing as unknown as Record<string, unknown>,
+        nextPayload as unknown as Record<string, unknown>
+      );
+      try {
+        await setDoc(doc(db, 'cms_ticket_tiers', id), {
+          ...nextPayload,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+        await logActivity(
+          existing ? 'update' : 'create',
+          'tickets',
+          item.name.en || id,
+          existing ? `Saved ticket tier (${status})` : `Created ticket tier (${status})`,
+          diffs
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `cms_ticket_tiers/${id}`);
+      }
+    },
+    [user, allTicketTiers, canPublish, logActivity]
+  );
+
+  const deleteTicketTier = useCallback(
+    async (item: CmsTicketTierRecord) => {
+      if (!user || !canPublish) throw new Error('Delete requires Admin role');
+      try {
+        await deleteDoc(doc(db, 'cms_ticket_tiers', item.id));
+        await logActivity('delete', 'tickets', item.name.en || item.id, 'Deleted ticket tier', [
+          { field: 'tier', before: item.name.en || item.id, after: '(deleted)' },
+        ]);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `cms_ticket_tiers/${item.id}`);
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  const reorderTicketTiers = useCallback(
+    async (ordered: CmsTicketTierRecord[]) => {
+      if (!user) throw new Error('Not authenticated');
+      try {
+        const batch = writeBatch(db);
+        ordered.forEach((item, idx) => {
+          const nextStatus: ContentStatus =
+            canPublish && (item.status === 'published' || item.status === 'archived' || item.status === 'draft')
+              ? item.status
+              : 'draft';
+          batch.update(doc(db, 'cms_ticket_tiers', item.id), {
+            order: idx,
+            status: nextStatus,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        });
+        await batch.commit();
+        await logActivity('reorder', 'tickets', 'Ticket Tiers', `Reordered ${ordered.length} ticket tiers`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, 'cms_ticket_tiers');
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  const seedDefaultTicketTiers = useCallback(async () => {
+    if (!user || !canPublish) return;
+    try {
+      const batch = writeBatch(db);
+      const defaults = getDefaultTicketTiers();
+      for (const t of defaults) {
+        batch.set(doc(db, 'cms_ticket_tiers', t.id), {
+          name: t.name,
+          description: t.description,
+          price: t.price,
+          entryZone: t.entryZone,
+          eventNight: t.eventNight,
+          perks: t.perks,
+          capacity: t.capacity,
+          bookedCount: t.bookedCount,
+          badgeColor: t.badgeColor,
+          featured: t.featured,
+          status: t.status,
+          visible: t.visible,
+          order: t.order,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+      }
+      await batch.commit();
+      await logActivity('seed', 'tickets', 'Default Ticket Tiers', `Seeded ${defaults.length} default pass tiers`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'cms_ticket_tiers');
+    }
+  }, [user, canPublish, logActivity]);
+
+  const submitPublicTicketBooking = useCallback(
+    async (input: PublicTicketBookingInput): Promise<TicketBookingRecord> => {
+      const cleanName = input.fullName.trim().slice(0, 120);
+      const cleanPhone = normalizeIndianPhone(input.phone);
+      if (cleanName.length < 2) throw new Error('Please enter your full name.');
+      if (!isValidIndianMobile(cleanPhone)) {
+        throw new Error('Please enter a valid 10-digit Indian WhatsApp mobile number.');
+      }
+
+      const qty = Math.max(1, Math.min(10, Math.round(Number(input.quantity) || 1)));
+      const remaining = Math.max(0, input.tier.capacity - input.tier.bookedCount);
+      if (qty > remaining) {
+        throw new Error(
+          remaining === 0
+            ? 'This ticket tier is currently sold out.'
+            : `Only ${remaining} pass${remaining === 1 ? '' : 'es'} remaining in this tier.`
+        );
+      }
+
+      const prefix = (rawPublishedSite?.ticketing?.ticketPrefix || 'MARBS-2027').trim();
+      const ticketId = generateUniqueTicketId(prefix);
+      const verificationHash = computeTicketHash(ticketId, cleanPhone, input.tier.id);
+      const unitPrice = Math.max(0, Math.round(Number(input.tier.price) || 0));
+      const totalAmount = unitPrice * qty;
+
+      const bookingPayload = {
+        ticketId,
+        verificationHash,
+        fullName: cleanName,
+        phone: cleanPhone,
+        email: (input.email || '').trim().slice(0, 160),
+        village: (input.village || '').trim().slice(0, 120),
+        tierId: input.tier.id.slice(0, 80),
+        tierName: (input.tier.name.en || input.tier.id).slice(0, 120),
+        entryZone: (input.tier.entryZone || 'Main Ground').slice(0, 80),
+        eventNight: (input.tier.eventNight.en || '').slice(0, 120),
+        unitPrice,
+        quantity: qty,
+        totalAmount,
+        utrReference: (input.utrReference || '').trim().slice(0, 80),
+        status: 'pending' as TicketBookingStatus,
+        source: 'public' as const,
+        whatsappSentAt: null,
+        whatsappSentBy: '',
+        checkedInAt: null,
+        checkedInBy: '',
+        checkedInByName: '',
+        notes: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      const tierExistsInFirestore = Boolean(
+        rawPublishedTicketTiers && rawPublishedTicketTiers.some((t) => t.id === input.tier.id)
+      );
+
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'ticket_bookings', ticketId), bookingPayload);
+        if (tierExistsInFirestore) {
+          batch.update(doc(db, 'cms_ticket_tiers', input.tier.id), {
+            bookedCount: increment(qty),
+          });
+        }
+        await batch.commit();
+
+        return {
+          id: ticketId,
+          ...bookingPayload,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `ticket_bookings/${ticketId}`);
+      }
+    },
+    [rawPublishedSite?.ticketing?.ticketPrefix, rawPublishedTicketTiers]
+  );
+
+  const issueWalkInTicket = useCallback(
+    async (input: WalkInTicketInput): Promise<TicketBookingRecord> => {
+      if (!user || !isAuthorizedStaff) throw new Error('Staff authentication required');
+      const cleanName = input.fullName.trim().slice(0, 120);
+      const cleanPhone = normalizeIndianPhone(input.phone);
+      if (cleanName.length < 2) throw new Error('Please enter attendee full name.');
+      if (!isValidIndianMobile(cleanPhone)) {
+        throw new Error('Please enter a valid 10-digit Indian WhatsApp number.');
+      }
+
+      const qty = Math.max(1, Math.min(10, Math.round(Number(input.quantity) || 1)));
+      const prefix = (workingDraft.ticketing?.ticketPrefix || 'MARBS-2027').trim();
+      const ticketId = generateUniqueTicketId(prefix);
+      const verificationHash = computeTicketHash(ticketId, cleanPhone, input.tier.id);
+      const unitPrice = Math.max(0, Math.round(Number(input.tier.price) || 0));
+      const totalAmount = unitPrice * qty;
+      const actorName = (staffProfile?.displayName || user.displayName || user.email || 'Staff').slice(0, 120);
+      const status: TicketBookingStatus = input.markCheckedIn ? 'checked_in' : 'pending';
+
+      const bookingPayload = {
+        ticketId,
+        verificationHash,
+        fullName: cleanName,
+        phone: cleanPhone,
+        email: (input.email || '').trim().slice(0, 160),
+        village: (input.village || '').trim().slice(0, 120),
+        tierId: input.tier.id.slice(0, 80),
+        tierName: (input.tier.name.en || input.tier.id).slice(0, 120),
+        entryZone: (input.tier.entryZone || 'Main Ground').slice(0, 80),
+        eventNight: (input.tier.eventNight.en || '').slice(0, 120),
+        unitPrice,
+        quantity: qty,
+        totalAmount,
+        utrReference: (input.utrReference || '').trim().slice(0, 80),
+        status,
+        source: 'walk_in' as const,
+        whatsappSentAt: null,
+        whatsappSentBy: '',
+        checkedInAt: input.markCheckedIn ? serverTimestamp() : null,
+        checkedInBy: input.markCheckedIn ? user.uid : '',
+        checkedInByName: input.markCheckedIn ? actorName : '',
+        notes: (input.notes || '').trim().slice(0, 300),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      const tierExistsInFirestore = allTicketTiers.some((t) => t.id === input.tier.id);
+
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'ticket_bookings', ticketId), bookingPayload);
+        if (tierExistsInFirestore && input.tier.bookedCount + qty <= input.tier.capacity) {
+          batch.update(doc(db, 'cms_ticket_tiers', input.tier.id), {
+            bookedCount: increment(qty),
+          });
+        }
+        await batch.commit();
+        await logActivity(
+          'issue_walkin_ticket',
+          'tickets',
+          `${ticketId} · ${cleanName}`,
+          `Issued ${qty}x ${input.tier.name.en} walk-in pass`
+        );
+
+        return {
+          id: ticketId,
+          ...bookingPayload,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `ticket_bookings/${ticketId}`);
+      }
+    },
+    [user, isAuthorizedStaff, workingDraft.ticketing?.ticketPrefix, staffProfile?.displayName, allTicketTiers, logActivity]
+  );
+
+  const markBookingWhatsappSent = useCallback(
+    async (booking: TicketBookingRecord) => {
+      if (!user || !isAuthorizedStaff) throw new Error('Staff authentication required');
+      const nextStatus: TicketBookingStatus =
+        booking.status === 'checked_in' ? 'checked_in' : 'sent';
+      try {
+        await updateDoc(doc(db, 'ticket_bookings', booking.id), {
+          status: nextStatus,
+          whatsappSentAt: serverTimestamp(),
+          whatsappSentBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+        await logActivity(
+          'send_whatsapp_ticket',
+          'tickets',
+          `${booking.ticketId} · ${booking.fullName}`,
+          `Marked digital pass sent via WhatsApp (+91 ${booking.phone})`
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `ticket_bookings/${booking.id}`);
+      }
+    },
+    [user, isAuthorizedStaff, logActivity]
+  );
+
+  const updateTicketBookingStatus = useCallback(
+    async (booking: TicketBookingRecord, status: TicketBookingStatus, notes?: string) => {
+      if (!user || !isAuthorizedStaff) throw new Error('Staff authentication required');
+      try {
+        const patch: Record<string, unknown> = {
+          status,
+          updatedAt: serverTimestamp(),
+        };
+        if (typeof notes === 'string') {
+          patch.notes = notes.trim().slice(0, 300);
+        }
+        if (status !== 'checked_in' && booking.status === 'checked_in') {
+          patch.checkedInAt = null;
+          patch.checkedInBy = '';
+          patch.checkedInByName = '';
+        }
+        await updateDoc(doc(db, 'ticket_bookings', booking.id), patch);
+        await logActivity(
+          'update_ticket_status',
+          'tickets',
+          `${booking.ticketId} · ${booking.fullName}`,
+          `Status changed: ${booking.status} → ${status}`
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `ticket_bookings/${booking.id}`);
+      }
+    },
+    [user, isAuthorizedStaff, logActivity]
+  );
+
+  const checkInTicketBooking = useCallback(
+    async (booking: TicketBookingRecord) => {
+      if (!user || !isAuthorizedStaff) throw new Error('Staff authentication required');
+      const actorName = (staffProfile?.displayName || user.displayName || user.email || 'Gate Staff').slice(0, 120);
+      try {
+        await updateDoc(doc(db, 'ticket_bookings', booking.id), {
+          status: 'checked_in',
+          checkedInAt: serverTimestamp(),
+          checkedInBy: user.uid,
+          checkedInByName: actorName,
+          updatedAt: serverTimestamp(),
+        });
+        await logActivity(
+          'gate_checkin',
+          'gate_scanner',
+          `${booking.ticketId} · ${booking.fullName}`,
+          `Checked in ${booking.quantity}x ${booking.tierName} at Matia gate`
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `ticket_bookings/${booking.id}`);
+      }
+    },
+    [user, isAuthorizedStaff, staffProfile?.displayName, logActivity]
+  );
+
+  const deleteTicketBooking = useCallback(
+    async (booking: TicketBookingRecord) => {
+      if (!user || !canPublish) throw new Error('Delete requires Admin role');
+      try {
+        await deleteDoc(doc(db, 'ticket_bookings', booking.id));
+        await logActivity(
+          'delete_ticket',
+          'tickets',
+          `${booking.ticketId} · ${booking.fullName}`,
+          'Deleted ticket booking record'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `ticket_bookings/${booking.id}`);
+      }
+    },
+    [user, canPublish, logActivity]
+  );
+
+  const lookupTicketBooking = useCallback(
+    async (queryText: string): Promise<TicketBookingRecord | null> => {
+      const parsed = parseTicketQrPayload(queryText);
+      if (parsed.ticketId) {
+        const local = ticketBookings.find(
+          (b) => b.ticketId.toUpperCase() === parsed.ticketId
+        );
+        if (local) return local;
+        try {
+          const snap = await getDoc(doc(db, 'ticket_bookings', parsed.ticketId));
+          if (snap.exists()) {
+            return { id: snap.id, ...(snap.data() as Omit<TicketBookingRecord, 'id'>) };
+          }
+        } catch {
+          // Ignore network fallback error
+        }
+      }
+      if (parsed.phone) {
+        const byPhone = ticketBookings.find(
+          (b) => normalizeIndianPhone(b.phone) === parsed.phone
+        );
+        if (byPhone) return byPhone;
+      }
+      const lower = queryText.trim().toLowerCase();
+      if (lower.length >= 2) {
+        const fuzzy = ticketBookings.find(
+          (b) =>
+            b.ticketId.toLowerCase().includes(lower) ||
+            b.phone.includes(lower) ||
+            b.fullName.toLowerCase().includes(lower)
+        );
+        if (fuzzy) return fuzzy;
+      }
+      return null;
+    },
+    [ticketBookings]
+  );
+
   const isDbSeeded = rawPublishedSite !== null;
   const publishedSite = rawPublishedSite || defaultSite;
   const publishedArtists = isDbSeeded ? (rawPublishedArtists ?? []) : defaultArtists;
@@ -2199,6 +2886,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const publishedMoments = isDbSeeded ? (rawPublishedMoments ?? []) : defaultMoments;
   const publishedCommittee = isDbSeeded ? (rawPublishedCommittee ?? []) : defaultCommittee;
   const publishedBlocks = rawPublishedBlocks;
+  const publishedTicketTiers =
+    rawPublishedTicketTiers && rawPublishedTicketTiers.length > 0
+      ? rawPublishedTicketTiers
+      : defaultTicketTiers;
 
   const draftSite = rawDraftSite || publishedSite;
 
@@ -2216,9 +2907,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       allReels.filter((i) => i.status === 'draft').length +
       allMoments.filter((i) => i.status === 'draft').length +
       allCommittee.filter((i) => i.status === 'draft').length +
-      allBlocks.filter((i) => i.status === 'draft').length
+      allBlocks.filter((i) => i.status === 'draft').length +
+      allTicketTiers.filter((i) => i.status === 'draft').length
     );
-  }, [allArtists, allReels, allMoments, allCommittee, allBlocks]);
+  }, [allArtists, allReels, allMoments, allCommittee, allBlocks, allTicketTiers]);
 
   const draftVsLiveDiffs = useMemo(() => {
     return computeFieldDiffs(
@@ -2250,6 +2942,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       publishedMoments,
       publishedCommittee,
       publishedBlocks,
+      publishedTicketTiers,
       isDbSeeded,
       publicLoaded,
       draftSite,
@@ -2264,6 +2957,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       allMoments,
       allCommittee,
       allBlocks,
+      allTicketTiers,
+      ticketBookings,
       mediaLibrary,
       adminUsers,
       adminInvites,
@@ -2294,6 +2989,17 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       saveCustomBlock,
       deleteCustomBlock,
       reorderCustomBlocks,
+      saveTicketTier,
+      deleteTicketTier,
+      reorderTicketTiers,
+      seedDefaultTicketTiers,
+      submitPublicTicketBooking,
+      issueWalkInTicket,
+      markBookingWhatsappSent,
+      updateTicketBookingStatus,
+      checkInTicketBooking,
+      deleteTicketBooking,
+      lookupTicketBooking,
       addMediaAsset,
       updateMediaAsset,
       deleteMediaAsset,
@@ -2320,6 +3026,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       publishedMoments,
       publishedCommittee,
       publishedBlocks,
+      publishedTicketTiers,
       isDbSeeded,
       publicLoaded,
       draftSite,
@@ -2333,6 +3040,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       allMoments,
       allCommittee,
       allBlocks,
+      allTicketTiers,
+      ticketBookings,
       mediaLibrary,
       adminUsers,
       adminInvites,
@@ -2363,6 +3072,17 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       saveCustomBlock,
       deleteCustomBlock,
       reorderCustomBlocks,
+      saveTicketTier,
+      deleteTicketTier,
+      reorderTicketTiers,
+      seedDefaultTicketTiers,
+      submitPublicTicketBooking,
+      issueWalkInTicket,
+      markBookingWhatsappSent,
+      updateTicketBookingStatus,
+      checkInTicketBooking,
+      deleteTicketBooking,
+      lookupTicketBooking,
       addMediaAsset,
       updateMediaAsset,
       deleteMediaAsset,

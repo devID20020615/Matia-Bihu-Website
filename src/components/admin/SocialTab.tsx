@@ -4,7 +4,9 @@ import {
   ArrowUp,
   Eye,
   EyeOff,
+  GripVertical,
   Plus,
+  Rocket,
   Save,
   Trash2,
 } from 'lucide-react';
@@ -29,6 +31,7 @@ export function SocialTab({ onToast }: SocialTabProps) {
     workingDraft: siteForm,
     setWorkingDraft: setSiteForm,
     saveDraftSite,
+    publishDraftSite,
     allReels,
     saveReel,
     deleteReel,
@@ -40,6 +43,8 @@ export function SocialTab({ onToast }: SocialTabProps) {
   const [editingReel, setEditingReel] = useState<CmsReelRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CmsReelRecord | null>(null);
   const [pickerForReel, setPickerForReel] = useState(false);
+  const [draggedPlatformIdx, setDraggedPlatformIdx] = useState<number | null>(null);
+  const [dragOverPlatformIdx, setDragOverPlatformIdx] = useState<number | null>(null);
 
   const updatePlatform = (idx: number, patch: Partial<SocialPlatformConfig>) => {
     const next = [...siteForm.socialPlatforms];
@@ -67,6 +72,29 @@ export function SocialTab({ onToast }: SocialTabProps) {
     });
   };
 
+  const movePlatform = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= siteForm.socialPlatforms.length) return;
+    const copy = [...siteForm.socialPlatforms];
+    const [removed] = copy.splice(idx, 1);
+    copy.splice(target, 0, removed);
+    setSiteForm({ ...siteForm, socialPlatforms: copy });
+  };
+
+  const handlePlatformDrop = (targetIdx: number) => {
+    if (draggedPlatformIdx === null || draggedPlatformIdx === targetIdx) {
+      setDraggedPlatformIdx(null);
+      setDragOverPlatformIdx(null);
+      return;
+    }
+    const copy = [...siteForm.socialPlatforms];
+    const [removed] = copy.splice(draggedPlatformIdx, 1);
+    copy.splice(targetIdx, 0, removed);
+    setSiteForm({ ...siteForm, socialPlatforms: copy });
+    setDraggedPlatformIdx(null);
+    setDragOverPlatformIdx(null);
+  };
+
   const moveReel = async (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
     if (target < 0 || target >= allReels.length) return;
@@ -92,10 +120,10 @@ export function SocialTab({ onToast }: SocialTabProps) {
           <div>
             <h3 className="text-sm font-semibold">Connected Social Platforms</h3>
             <p className="text-xs text-[var(--adm-muted)]">
-              Add, remove, toggle, or update Instagram, WhatsApp, YouTube, Facebook, X, or custom links.
+              Add, remove, reorder (drag or use arrows), toggle, or update Instagram, WhatsApp, YouTube, Facebook, X, or custom links.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={addPlatform}
@@ -108,16 +136,33 @@ export function SocialTab({ onToast }: SocialTabProps) {
               disabled={saving}
               onClick={async () => {
                 try {
-                  await saveDraftSite(siteForm, 'Updated social platforms and handles', 'social');
+                  await saveDraftSite(siteForm, 'Updated social platforms order and handles', 'social');
                   onToast('Social platforms saved to Draft.');
                 } catch (err) {
                   onToast(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save social settings.');
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--adm-accent)] px-3.5 py-1.5 text-xs font-medium text-[var(--adm-accent-fg)] cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface-2)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--adm-bg)] cursor-pointer disabled:opacity-50"
             >
-              <Save className="h-3.5 w-3.5" /> Save Platforms
+              <Save className="h-3.5 w-3.5" /> Save to Draft
             </button>
+            {canPublish && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  try {
+                    await publishDraftSite('Published social platforms order and links', siteForm);
+                    onToast('Social platforms saved and published live!');
+                  } catch (err) {
+                    onToast(err instanceof Error ? `Publish failed: ${err.message}` : 'Failed to publish social settings.');
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--adm-accent)] px-3.5 py-1.5 text-xs font-medium text-[var(--adm-accent-fg)] cursor-pointer disabled:opacity-50"
+              >
+                <Rocket className="h-3.5 w-3.5" /> Save & Publish Live
+              </button>
+            )}
           </div>
         </div>
 
@@ -177,15 +222,51 @@ export function SocialTab({ onToast }: SocialTabProps) {
           {siteForm.socialPlatforms.map((plat, idx) => (
             <div
               key={plat.id}
-              className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] p-3"
+              draggable
+              onDragStart={() => setDraggedPlatformIdx(idx)}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (dragOverPlatformIdx !== idx) {
+                  setDragOverPlatformIdx(idx);
+                }
+              }}
+              onDragLeave={() => {
+                if (dragOverPlatformIdx === idx) {
+                  setDragOverPlatformIdx(null);
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                handlePlatformDrop(idx);
+              }}
+              onDragEnd={() => {
+                setDraggedPlatformIdx(null);
+                setDragOverPlatformIdx(null);
+              }}
+              className={`grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center rounded-lg border bg-[var(--adm-bg)] p-3 transition-colors ${
+                dragOverPlatformIdx === idx && draggedPlatformIdx !== idx
+                  ? 'border-[var(--adm-accent)] ring-1 ring-[var(--adm-accent)]/40'
+                  : 'border-[var(--adm-border)]'
+              } ${draggedPlatformIdx === idx ? 'opacity-60' : ''}`}
             >
-              <input
-                type="text"
-                value={plat.name}
-                onChange={(e) => updatePlatform(idx, { name: e.target.value })}
-                placeholder="Platform Name"
-                className="md:col-span-2 rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2.5 py-1.5 text-xs"
-              />
+              <div className="md:col-span-2 flex items-center gap-2">
+                <div
+                  title="Drag to reorder"
+                  className="inline-flex items-center gap-1 text-[var(--adm-muted)] cursor-grab active:cursor-grabbing select-none shrink-0"
+                >
+                  <GripVertical className="h-3.5 w-3.5" />
+                  <span className="font-mono text-[10px] font-semibold">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={plat.name}
+                  onChange={(e) => updatePlatform(idx, { name: e.target.value })}
+                  placeholder="Platform Name"
+                  className="w-full min-w-0 rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2.5 py-1.5 text-xs"
+                />
+              </div>
               <select
                 value={plat.icon}
                 onChange={(e) => updatePlatform(idx, { icon: e.target.value as SocialIconKey })}
@@ -213,8 +294,30 @@ export function SocialTab({ onToast }: SocialTabProps) {
                 placeholder="https://..."
                 className="md:col-span-3 rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] px-2.5 py-1.5 text-xs"
               />
-              <div className="md:col-span-3 flex items-center justify-end gap-2">
-                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
+              <div className="md:col-span-3 flex items-center justify-end gap-1.5">
+                <div className="inline-flex items-center rounded-md border border-[var(--adm-border)] bg-[var(--adm-surface)] p-0.5 mr-1">
+                  <button
+                    type="button"
+                    title="Move Up"
+                    aria-label={`Move ${plat.name} up`}
+                    disabled={idx === 0}
+                    onClick={() => movePlatform(idx, -1)}
+                    className="rounded p-1 text-[var(--adm-muted)] hover:bg-[var(--adm-surface-2)] hover:text-[var(--adm-ink)] disabled:opacity-30 cursor-pointer"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Move Down"
+                    aria-label={`Move ${plat.name} down`}
+                    disabled={idx === siteForm.socialPlatforms.length - 1}
+                    onClick={() => movePlatform(idx, 1)}
+                    className="rounded p-1 text-[var(--adm-muted)] hover:bg-[var(--adm-surface-2)] hover:text-[var(--adm-ink)] disabled:opacity-30 cursor-pointer"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={plat.visible}
@@ -222,7 +325,7 @@ export function SocialTab({ onToast }: SocialTabProps) {
                   />
                   Visible
                 </label>
-                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
+                <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={plat.showInFooter}
@@ -232,6 +335,7 @@ export function SocialTab({ onToast }: SocialTabProps) {
                 </label>
                 <button
                   type="button"
+                  title="Remove Platform"
                   onClick={() => removePlatform(idx)}
                   className="rounded-md p-1.5 text-[var(--adm-muted)] hover:bg-red-500/10 hover:text-red-600 cursor-pointer"
                 >
@@ -325,9 +429,9 @@ export function SocialTab({ onToast }: SocialTabProps) {
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="Fallback Cover Image"
-                  value={editingReel.fallbackImage}
-                  onChange={(e) => setEditingReel({ ...editingReel, fallbackImage: e.target.value })}
+                  placeholder="Optional Direct Video URL (.mp4) for instant hover play"
+                  value={editingReel.videoUrl || ''}
+                  onChange={(e) => setEditingReel({ ...editingReel, videoUrl: e.target.value })}
                   className="flex-1 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-surface)] px-3 py-2 text-xs"
                 />
                 <button
@@ -446,7 +550,7 @@ export function SocialTab({ onToast }: SocialTabProps) {
         open={pickerForReel}
         defaultCategory="moments"
         onClose={() => setPickerForReel(false)}
-        onSelect={(url) => setEditingReel((prev) => (prev ? { ...prev, fallbackImage: url } : null))}
+        onSelect={(url) => setEditingReel((prev) => (prev ? { ...prev, videoUrl: url } : null))}
       />
 
       <ConfirmDialog

@@ -207,6 +207,7 @@ export function StorySection({
                 key={figureInView ? 'yt-autoplay' : 'yt-idle'}
                 src={youtubeIframeSrc}
                 title="YouTube video player"
+                loading="lazy"
                 className="w-full h-full border-0"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 referrerPolicy="strict-origin-when-cross-origin"
@@ -216,6 +217,8 @@ export function StorySection({
               <img
                 src={site.story.featuredImage}
                 alt="Bihu dancers and dholiyas performing on the Matia open-air stage"
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
                 className="w-full h-full object-cover object-center transition-transform duration-700 hover:scale-[1.02]"
