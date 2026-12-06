@@ -119,6 +119,7 @@ export interface CmsContextValue {
   publishedTicketTiers: CmsTicketTierRecord[];
   isDbSeeded: boolean;
   publicLoaded: boolean;
+  siteResolved: boolean;
 
   // Admin shared draft & full collections
   draftSite: SiteStateData;
@@ -719,6 +720,7 @@ export function CmsProvider({
     CmsTicketTierRecord[] | null
   >(() => (Array.isArray(initialCache?.ticketTiers) ? initialCache.ticketTiers : null));
   const [publicLoaded, setPublicLoaded] = useState(true);
+  const [siteResolved, setSiteResolved] = useState<boolean>(() => Boolean(initialCache?.site));
   const [serverConfirmedEmpty, setServerConfirmedEmpty] = useState(false);
 
   // Admin state
@@ -752,17 +754,44 @@ export function CmsProvider({
   }, [isAdminRoute]);
 
   // Public content sync:
-  // - On public routes: instant cached paint followed by ONE lightweight parallel background fetch (zero persistent sockets)
+  // - On public routes: hydrate from cache instantly, fetch site_state/published immediately at 0ms
+  //   so the live CMS hero image resolves first without flashing the built-in fallback photo,
+  //   and fetch the remaining 6 collections once in parallel in the background.
   // - On admin routes: full real-time onSnapshot listeners so live diffs & publish flows stay synchronized
   useEffect(() => {
     if (!isAdminRoute) {
       let cancelled = false;
-      let idleTimerId = 0;
 
-      const fetchPublicOnceInBackground = async () => {
+      // Offline fail-safe so a first-time offline visitor still sees the fallback hero quickly
+      const heroFailSafeTimer = window.setTimeout(() => {
+        if (!cancelled) setSiteResolved(true);
+      }, 1500);
+
+      // 1. Priority immediate fetch of site_state/published (hero image, copy, theme)
+      void getDoc(doc(db, 'site_state', 'published'))
+        .then((snap) => {
+          if (cancelled) return;
+          if (snap.exists()) {
+            const merged = mergeSiteStateWithDefaults(snap.data() as Partial<SiteStateData>);
+            setRawPublishedSite(merged);
+            setServerConfirmedEmpty(false);
+            writeCachedPublicSnapshot({ site: merged });
+          } else if (!snap.metadata.fromCache) {
+            setRawPublishedSite(null);
+            setServerConfirmedEmpty(true);
+          }
+          setSiteResolved(true);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          logSnapshotError(err, OperationType.GET, 'site_state/published');
+          setSiteResolved(true);
+        });
+
+      // 2. Parallel one-time background fetch of the remaining public collections
+      const fetchCollectionsOnce = async () => {
         try {
           const [
-            siteRes,
             artistsRes,
             reelsRes,
             momentsRes,
@@ -770,7 +799,6 @@ export function CmsProvider({
             blocksRes,
             tiersRes,
           ] = await Promise.allSettled([
-            getDoc(doc(db, 'site_state', 'published')),
             getDocs(
               query(
                 collection(db, 'cms_artists'),
@@ -824,20 +852,6 @@ export function CmsProvider({
           if (cancelled) return;
 
           const cachePatch: Partial<CachedPublicSnapshot> = {};
-
-          if (siteRes.status === 'fulfilled') {
-            if (siteRes.value.exists()) {
-              const merged = mergeSiteStateWithDefaults(
-                siteRes.value.data() as Partial<SiteStateData>
-              );
-              setRawPublishedSite(merged);
-              setServerConfirmedEmpty(false);
-              cachePatch.site = merged;
-            } else if (!siteRes.value.metadata.fromCache) {
-              setRawPublishedSite(null);
-              setServerConfirmedEmpty(true);
-            }
-          }
 
           if (artistsRes.status === 'fulfilled') {
             const list = artistsRes.value.docs
@@ -897,14 +911,11 @@ export function CmsProvider({
         }
       };
 
-      // Defer slightly past initial paint so hero rendering gets 100% priority
-      idleTimerId = window.setTimeout(() => {
-        void fetchPublicOnceInBackground();
-      }, 60);
+      void fetchCollectionsOnce();
 
       return () => {
         cancelled = true;
-        window.clearTimeout(idleTimerId);
+        window.clearTimeout(heroFailSafeTimer);
       };
     }
 
@@ -921,6 +932,7 @@ export function CmsProvider({
 
     const failSafeTimer = window.setTimeout(() => {
       setPublicLoaded(true);
+      setSiteResolved(true);
     }, 3500);
 
     unsubs.push(
@@ -932,11 +944,13 @@ export function CmsProvider({
             setRawPublishedSite(merged);
             setServerConfirmedEmpty(false);
             writeCachedPublicSnapshot({ site: merged });
+            setSiteResolved(true);
             markResolved('site');
           } else {
             setRawPublishedSite(null);
             if (!snap.metadata.fromCache) {
               setServerConfirmedEmpty(true);
+              setSiteResolved(true);
               markResolved('site');
             }
           }
@@ -944,6 +958,7 @@ export function CmsProvider({
         (err) => {
           logSnapshotError(err, OperationType.GET, 'site_state/published');
           setServerConfirmedEmpty(false);
+          setSiteResolved(true);
           markResolved('site');
         }
       )
@@ -3454,6 +3469,7 @@ export function CmsProvider({
       publishedTicketTiers,
       isDbSeeded,
       publicLoaded,
+      siteResolved,
       draftSite,
       workingDraft,
       setWorkingDraft,
@@ -3540,6 +3556,7 @@ export function CmsProvider({
       publishedTicketTiers,
       isDbSeeded,
       publicLoaded,
+      siteResolved,
       draftSite,
       workingDraft,
       hasUnsavedLocalEdits,

@@ -71,6 +71,7 @@ interface PublicSiteViewProps {
   ticketTiers: CmsTicketTierRecord[];
   onOpenAdmin?: () => void;
   isPreview?: boolean;
+  heroImageReady?: boolean;
 }
 
 function buildAppearanceVars(site: SiteStateData, theme: 'light' | 'dark'): React.CSSProperties {
@@ -123,6 +124,7 @@ function PublicSiteView({
   ticketTiers,
   onOpenAdmin,
   isPreview = false,
+  heroImageReady = true,
 }: PublicSiteViewProps) {
   const site = useMemo(() => sanitizePublicSiteForDisplay(rawSite), [rawSite]);
   const artists = useMemo(() => sanitizePublicArtistsForDisplay(rawArtists), [rawArtists]);
@@ -263,7 +265,12 @@ function PublicSiteView({
               case 'hero':
                 return (
                   <React.Fragment key={sec.id}>
-                    <HeroStage lang={lang} site={site} artists={artists} />
+                    <HeroStage
+                      lang={lang}
+                      site={site}
+                      artists={artists}
+                      heroImageReady={isPreview || heroImageReady}
+                    />
                     {features.showGamosaDividers && <GamosaWeaveDivider />}
                   </React.Fragment>
                 );
@@ -456,6 +463,7 @@ function AppRouter({ isAdminRoute, activeTicketId, navigateTo }: AppRouterProps)
     publishedCommittee,
     publishedBlocks,
     publishedTicketTiers,
+    siteResolved,
     workingDraft,
     allArtists,
     allReels,
@@ -523,6 +531,7 @@ function AppRouter({ isAdminRoute, activeTicketId, navigateTo }: AppRouterProps)
       committee={publishedCommittee}
       blocks={publishedBlocks}
       ticketTiers={publishedTicketTiers}
+      heroImageReady={siteResolved}
       onOpenAdmin={() => navigateTo('/admin')}
     />
   );

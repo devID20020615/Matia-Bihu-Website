@@ -124,9 +124,10 @@ interface HeroStageProps {
   lang: Language;
   site: SiteStateData;
   artists: CmsArtistRecord[];
+  heroImageReady?: boolean;
 }
 
-export function HeroStage({ lang, site, artists }: HeroStageProps) {
+export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroStageProps) {
   const heroRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -138,6 +139,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
   });
   const prefersReduced = Boolean(useReducedMotion());
   const [imgFailed, setImgFailed] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -189,15 +191,14 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
   useEffect(() => {
     setImgFailed(false);
     setImgNaturalSize(null);
-  }, [site.hero.backgroundImage]);
-
-  // If image is already cached on mount, read its natural dimensions immediately
-  useEffect(() => {
     const imgEl = imgRef.current;
     if (imgEl && imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+      setImgLoaded(true);
       setImgNaturalSize({ width: imgEl.naturalWidth, height: imgEl.naturalHeight });
+    } else {
+      setImgLoaded(false);
     }
-  }, [site.hero.backgroundImage]);
+  }, [site.hero.backgroundImage, heroImageReady]);
 
   // Dynamically measure exact viewport height and physical rendered image width on mobile (< 768px)
   // Locks stageHeightPx against 1px mobile address-bar vertical jitter so active touch swipes never reflow mid-gesture
@@ -845,8 +846,8 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
           </defs>
         </svg>
 
-        {/* Night Stage Photography with CMS-controlled overall darkness */}
-        {!imgFailed && site.hero.backgroundImage && (
+        {/* Night Stage Photography with CMS-controlled overall darkness — waits for live CMS URL before painting so old fallback image never flashes */}
+        {heroImageReady && !imgFailed && site.hero.backgroundImage && (
           <img
             key={site.hero.backgroundImage}
             ref={imgRef}
@@ -856,6 +857,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
             decoding="async"
             referrerPolicy="no-referrer"
             onLoad={(e) => {
+              setImgLoaded(true);
               const target = e.currentTarget;
               if (target.naturalWidth > 0 && target.naturalHeight > 0) {
                 setImgNaturalSize({
@@ -865,7 +867,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
               }
             }}
             onError={() => setImgFailed(true)}
-            style={{ opacity: photoOpacity }}
+            style={{ opacity: imgLoaded ? photoOpacity : 0 }}
             className={
               isMobile
                 ? 'absolute top-0 left-0 h-full w-auto max-w-none select-none pointer-events-none transition-opacity duration-300 will-change-transform'
