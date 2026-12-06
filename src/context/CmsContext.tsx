@@ -62,6 +62,7 @@ import {
   SiteStateData,
   TicketBookingRecord,
   TicketBookingStatus,
+  TicketDesignConfig,
   getDefaultArtists,
   getDefaultCommittee,
   getDefaultMoments,
@@ -102,6 +103,7 @@ export interface CmsContextValue {
   staffProfile: AdminUserRecord | null;
   staffRole: AdminRole | null;
   isAuthorizedStaff: boolean;
+  isGateScannerOnly: boolean;
   isSuperAdmin: boolean;
   canPublish: boolean;
   canManageUsers: boolean;
@@ -457,10 +459,14 @@ function mergeSiteStateWithDefaults(raw: Partial<SiteStateData> | null | undefin
     headingPrefix: rawTicketing?.headingPrefix || defTicketing.headingPrefix,
     headingItalic: rawTicketing?.headingItalic || defTicketing.headingItalic,
     subtitle: rawTicketing?.subtitle || defTicketing.subtitle,
-    design: {
-      ...defTicketing.design,
-      ...(rawTicketing?.design || {}),
-    },
+    design: (() => {
+      const mergedDesign = {
+        ...defTicketing.design,
+        ...(rawTicketing?.design || {}),
+      } as TicketDesignConfig & { showBarcode?: unknown };
+      delete mergedDesign.showBarcode;
+      return mergedDesign as TicketDesignConfig;
+    })(),
   };
 
   const rawStoryFeatured = raw.story?.featuredImage;
@@ -898,68 +904,90 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // 2. Check sessionStorage cache for instant reload verification of invited staff
-      let hadCachedProfile = false;
+      // 2. Always verify live role from Firestore (never trust stale sessionStorage cache that could show old CMS tabs)
       if (typeof window !== 'undefined') {
         try {
-          const cached = window.sessionStorage.getItem(cacheKey);
-          if (cached) {
-            const parsed = JSON.parse(cached) as AdminUserRecord;
-            if (parsed && parsed.uid === nextUser.uid && parsed.active) {
-              setStaffProfile(parsed);
-              setAuthLoading(false);
-              hadCachedProfile = true;
-            }
-          }
+          window.sessionStorage.removeItem(cacheKey);
         } catch {
-          // Ignore cache parse error
+          // Ignore storage cleanup error
         }
       }
+      setStaffProfile(null);
+      setAuthLoading(true);
 
-      if (!hadCachedProfile) {
-        setAuthLoading(true);
-      }
+      const normalizeRole = (raw: unknown): AdminRole => {
+        const cleaned = String(raw || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+        if (cleaned === 'super_admin' || cleaned === 'superadmin') return 'super_admin';
+        if (cleaned === 'admin') return 'admin';
+        if (cleaned === 'gate_scanner' || cleaned === 'gatescanner' || cleaned === 'scanner') {
+          return 'gate_scanner';
+        }
+        return 'editor';
+      };
 
       const adminRef = doc(db, 'admins', nextUser.uid);
+      const inviteRef = doc(db, 'admin_invites', emailLower);
 
       try {
-        const adminSnap = await Promise.race([
-          getDoc(adminRef),
-          new Promise<never>((_, reject) =>
-            window.setTimeout(() => reject(new Error('Admin lookup timed out')), 4000)
-          ),
+        const [adminSnap, inviteSnap] = await Promise.all([
+          Promise.race([
+            getDoc(adminRef),
+            new Promise<never>((_, reject) =>
+              window.setTimeout(() => reject(new Error('Admin lookup timed out')), 5000)
+            ),
+          ]),
+          getDoc(inviteRef).catch(() => null),
         ]);
+
+        const activeInviteData =
+          inviteSnap && inviteSnap.exists() && inviteSnap.data()?.active === true
+            ? (inviteSnap.data() as Omit<AdminInviteRecord, 'id'>)
+            : null;
+        const inviteRole = activeInviteData ? normalizeRole(activeInviteData.role) : null;
 
         if (adminSnap.exists()) {
           const data = adminSnap.data() as Omit<AdminUserRecord, 'id'>;
-          const resolved: AdminUserRecord = { id: adminSnap.id, ...data };
-          setStaffProfile(resolved);
-          if (typeof window !== 'undefined') {
-            if (resolved.active) {
-              window.sessionStorage.setItem(cacheKey, JSON.stringify(resolved));
-            } else {
-              window.sessionStorage.removeItem(cacheKey);
+          let resolvedRole = normalizeRole(data.role);
+
+          // If Super Admin re-invited this existing email as Gate Scanner after admins/{uid} was last updated,
+          // immediately enforce gate_scanner and downgrade admins/{uid} in Firestore so rules & UI stay locked.
+          if (
+            activeInviteData &&
+            inviteRole === 'gate_scanner' &&
+            resolvedRole !== 'gate_scanner' &&
+            tsToMillis(activeInviteData.createdAt) >= tsToMillis(data.updatedAt)
+          ) {
+            resolvedRole = 'gate_scanner';
+            try {
+              await updateDoc(adminRef, {
+                role: 'gate_scanner',
+                updatedAt: serverTimestamp(),
+                updatedBy: nextUser.uid,
+              });
+            } catch {
+              // UI still enforces gate_scanner strictly even if rule sync is deferred
             }
           }
-        } else {
-          const inviteRef = doc(db, 'admin_invites', emailLower);
-          const inviteSnap = await getDoc(inviteRef);
-          if (inviteSnap.exists() && inviteSnap.data()?.active === true) {
-            const inviteData = inviteSnap.data() as Omit<AdminInviteRecord, 'id'>;
-            const resolved: AdminUserRecord = {
-              id: nextUser.uid,
-              uid: nextUser.uid,
-              email: emailLower,
-              displayName: nextUser.displayName || inviteData.displayName || emailLower.split('@')[0],
-              photoUrl: nextUser.photoURL || '',
-              role: inviteData.role,
-              active: true,
-            };
-            setStaffProfile(resolved);
-            if (typeof window !== 'undefined') {
-              window.sessionStorage.setItem(cacheKey, JSON.stringify(resolved));
-            }
-            void setDoc(adminRef, {
+
+          const resolved: AdminUserRecord = {
+            id: adminSnap.id,
+            ...data,
+            role: resolvedRole,
+          };
+          setStaffProfile(resolved);
+        } else if (activeInviteData && inviteRole) {
+          const resolved: AdminUserRecord = {
+            id: nextUser.uid,
+            uid: nextUser.uid,
+            email: emailLower,
+            displayName: (nextUser.displayName || activeInviteData.displayName || emailLower.split('@')[0]).slice(0, 120),
+            photoUrl: (nextUser.photoURL || '').slice(0, 500),
+            role: inviteRole,
+            active: true,
+          };
+          // Await admins/{uid} write BEFORE enabling staff state so Firestore rules recognize the new role immediately
+          try {
+            await setDoc(adminRef, {
               uid: resolved.uid,
               email: resolved.email,
               displayName: resolved.displayName,
@@ -970,15 +998,16 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
               updatedAt: serverTimestamp(),
               updatedBy: nextUser.uid,
             });
-          } else if (!hadCachedProfile) {
-            setStaffProfile(null);
+          } catch (createErr) {
+            logSnapshotError(createErr, OperationType.CREATE, `admins/${nextUser.uid}`);
           }
+          setStaffProfile(resolved);
+        } else {
+          setStaffProfile(null);
         }
       } catch (err) {
         logSnapshotError(err, OperationType.GET, `admins/${nextUser.uid}`);
-        if (!hadCachedProfile) {
-          setStaffProfile(null);
-        }
+        setStaffProfile(null);
       } finally {
         setAuthLoading(false);
       }
@@ -989,15 +1018,14 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         (snap) => {
           if (snap.exists()) {
             const data = snap.data() as Omit<AdminUserRecord, 'id'>;
-            const resolved: AdminUserRecord = { id: snap.id, ...data };
+            const resolved: AdminUserRecord = {
+              id: snap.id,
+              ...data,
+              role: normalizeRole(data.role),
+            };
             setStaffProfile(resolved);
-            if (typeof window !== 'undefined') {
-              if (resolved.active) {
-                window.sessionStorage.setItem(cacheKey, JSON.stringify(resolved));
-              } else {
-                window.sessionStorage.removeItem(cacheKey);
-              }
-            }
+          } else {
+            setStaffProfile(null);
           }
         },
         () => {
@@ -1018,16 +1046,24 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const isAuthorizedStaff = Boolean(
     user?.emailVerified && (isOwnerEmail || (staffProfile && staffProfile.active))
   );
-  const staffRole: AdminRole | null = isOwnerEmail
-    ? 'super_admin'
-    : staffProfile?.active
-      ? staffProfile.role
-      : null;
+  const normalizedProfileRole: AdminRole | null = staffProfile?.active
+    ? (() => {
+        const cleaned = String(staffProfile.role || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+        if (cleaned === 'super_admin' || cleaned === 'superadmin') return 'super_admin';
+        if (cleaned === 'admin') return 'admin';
+        if (cleaned === 'gate_scanner' || cleaned === 'gatescanner' || cleaned === 'scanner') {
+          return 'gate_scanner';
+        }
+        return 'editor';
+      })()
+    : null;
+  const staffRole: AdminRole | null = isOwnerEmail ? 'super_admin' : normalizedProfileRole;
+  const isGateScannerOnly = staffRole === 'gate_scanner';
   const isSuperAdmin = staffRole === 'super_admin';
   const canPublish = staffRole === 'super_admin' || staffRole === 'admin';
   const canManageUsers = staffRole === 'super_admin';
 
-  // Admin-only listeners
+  // Admin-only listeners (strictly scoped: gate_scanner ONLY subscribes to ticket_bookings)
   useEffect(() => {
     if (!isAuthorizedStaff) {
       setRawDraftSite(null);
@@ -1047,6 +1083,38 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     }
 
     const unsubs: (() => void)[] = [];
+
+    // Gate Scanners only need live ticket_bookings for QR verification & duplicate protection
+    if (isGateScannerOnly) {
+      setRawDraftSite(null);
+      setAllArtists([]);
+      setAllReels([]);
+      setAllMoments([]);
+      setAllCommittee([]);
+      setAllBlocks([]);
+      setAllTicketTiers([]);
+      setMediaLibrary([]);
+      setAdminUsers([]);
+      setAdminInvites([]);
+      setActivityLogs([]);
+      setRevisions([]);
+
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'ticket_bookings'),
+          (snap) => {
+            setTicketBookings(
+              snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<TicketBookingRecord, 'id'>) }))
+                .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt))
+            );
+          },
+          (err) => logSnapshotError(err, OperationType.LIST, 'ticket_bookings')
+        )
+      );
+
+      return () => unsubs.forEach((u) => u());
+    }
 
     unsubs.push(
       onSnapshot(
@@ -1251,7 +1319,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     }
 
     return () => unsubs.forEach((u) => u());
-  }, [isAuthorizedStaff, isSuperAdmin, canPublish]);
+  }, [isAuthorizedStaff, isGateScannerOnly, isSuperAdmin, canPublish]);
 
   // Keep workingDraft aligned with publishedSite if draft doesn't exist yet
   useEffect(() => {
@@ -2396,9 +2464,28 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           invitedBy: user.uid,
           createdAt: serverTimestamp(),
         });
+
+        // If this Google account already exists in Active Staff (admins/{uid}), immediately sync its role too!
+        const existingStaff = adminUsers.find(
+          (a) =>
+            a.email.toLowerCase() === cleanEmail &&
+            a.email.toLowerCase() !== BOOTSTRAPPED_OWNER_EMAIL.toLowerCase() &&
+            a.uid !== user.uid
+        );
+        if (existingStaff) {
+          await updateDoc(doc(db, 'admins', existingStaff.uid), {
+            displayName: (displayName.trim() || existingStaff.displayName || cleanName).slice(0, 120),
+            photoUrl: (existingStaff.photoUrl || '').slice(0, 500),
+            role,
+            active: true,
+            updatedAt: serverTimestamp(),
+            updatedBy: user.uid,
+          });
+        }
+
         await logActivity('invite_staff', 'users', cleanEmail, `Authorized Google account with role: ${role}`, [
           { field: 'email', before: '(none)', after: cleanEmail },
-          { field: 'role', before: '(none)', after: role },
+          { field: 'role', before: existingStaff ? existingStaff.role : '(none)', after: role },
         ]);
         return {
           id: cleanEmail,
@@ -2413,7 +2500,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.WRITE, `admin_invites/${cleanEmail}`);
       }
     },
-    [user, canManageUsers, logActivity]
+    [user, canManageUsers, adminUsers, logActivity]
   );
 
   const updateAdminUserRecord = useCallback(
@@ -2429,13 +2516,30 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       );
       try {
         await updateDoc(doc(db, 'admins', uid), {
-          displayName: patch.displayName.slice(0, 120),
-          photoUrl: (patch.photoUrl || '').slice(0, 500),
+          displayName: (patch.displayName || existing?.displayName || '').slice(0, 120),
+          photoUrl: (patch.photoUrl || existing?.photoUrl || '').slice(0, 500),
           role: patch.role,
           active: patch.active,
           updatedAt: serverTimestamp(),
           updatedBy: user.uid,
         });
+
+        // Also keep any matching admin_invites/{email} document in sync with the new role/active state
+        if (existing?.email) {
+          const emailLower = existing.email.toLowerCase();
+          const matchingInvite = adminInvites.find((inv) => inv.email.toLowerCase() === emailLower);
+          if (matchingInvite) {
+            await updateDoc(doc(db, 'admin_invites', matchingInvite.id), {
+              displayName: (patch.displayName || matchingInvite.displayName || emailLower.split('@')[0]).slice(0, 120),
+              phone: (matchingInvite.phone || '').slice(0, 32),
+              role: patch.role,
+              active: patch.active,
+              invitedBy: user.uid,
+              createdAt: serverTimestamp(),
+            }).catch(() => {});
+          }
+        }
+
         await logActivity(
           'update_staff',
           'users',
@@ -2447,7 +2551,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `admins/${uid}`);
       }
     },
-    [user, canManageUsers, adminUsers, logActivity]
+    [user, canManageUsers, adminUsers, adminInvites, logActivity]
   );
 
   const removeAdminUserRecord = useCallback(
@@ -2768,7 +2872,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
   const issueWalkInTicket = useCallback(
     async (input: WalkInTicketInput): Promise<TicketBookingRecord> => {
-      if (!user || !isAuthorizedStaff) throw new Error('Staff authentication required');
+      if (!user || !isAuthorizedStaff || isGateScannerOnly) throw new Error('CMS staff authentication required');
       const cleanName = input.fullName.trim().slice(0, 120);
       const cleanPhone = normalizeIndianPhone(input.phone);
       if (cleanName.length < 2) throw new Error('Please enter attendee full name.');
@@ -2871,12 +2975,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.CREATE, `ticket_bookings/${ticketId}`);
       }
     },
-    [user, isAuthorizedStaff, workingDraft.ticketing, staffProfile?.displayName, allTicketTiers, logActivity]
+    [user, isAuthorizedStaff, isGateScannerOnly, workingDraft.ticketing, staffProfile?.displayName, allTicketTiers, logActivity]
   );
 
   const approveTicketBooking = useCallback(
     async (booking: TicketBookingRecord): Promise<AutomatedDeliveryResult> => {
-      if (!user || !isAuthorizedStaff) throw new Error('Staff authentication required');
+      if (!user || !isAuthorizedStaff || isGateScannerOnly) throw new Error('CMS staff authentication required');
       const nextStatus: TicketBookingStatus =
         booking.status === 'checked_in' ? 'checked_in' : 'approved';
       const actorName = (staffProfile?.displayName || user.displayName || user.email || 'Staff').slice(0, 120);
@@ -2912,12 +3016,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `ticket_bookings/${booking.id}`);
       }
     },
-    [user, isAuthorizedStaff, staffProfile?.displayName, syncPublicPassDoc, logActivity, workingDraft.ticketing, rawPublishedSite?.ticketing]
+    [user, isAuthorizedStaff, isGateScannerOnly, staffProfile?.displayName, syncPublicPassDoc, logActivity, workingDraft.ticketing, rawPublishedSite?.ticketing]
   );
 
   const markBookingWhatsappSent = useCallback(
     async (booking: TicketBookingRecord) => {
-      if (!user || !isAuthorizedStaff) throw new Error('Staff authentication required');
+      if (!user || !isAuthorizedStaff || isGateScannerOnly) throw new Error('CMS staff authentication required');
       const nextStatus: TicketBookingStatus =
         booking.status === 'checked_in' ? 'checked_in' : 'sent';
       const actorName = (staffProfile?.displayName || user.displayName || user.email || 'Staff').slice(0, 120);
@@ -2940,12 +3044,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `ticket_bookings/${booking.id}`);
       }
     },
-    [user, isAuthorizedStaff, staffProfile?.displayName, syncPublicPassDoc, logActivity]
+    [user, isAuthorizedStaff, isGateScannerOnly, staffProfile?.displayName, syncPublicPassDoc, logActivity]
   );
 
   const updateTicketBookingStatus = useCallback(
     async (booking: TicketBookingRecord, status: TicketBookingStatus, notes?: string) => {
-      if (!user || !isAuthorizedStaff) throw new Error('Staff authentication required');
+      if (!user || !isAuthorizedStaff || isGateScannerOnly) throw new Error('CMS staff authentication required');
       try {
         const patch: Record<string, unknown> = {
           status,
@@ -2971,7 +3075,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `ticket_bookings/${booking.id}`);
       }
     },
-    [user, isAuthorizedStaff, syncPublicPassDoc, logActivity]
+    [user, isAuthorizedStaff, isGateScannerOnly, syncPublicPassDoc, logActivity]
   );
 
   const checkInTicketBooking = useCallback(
@@ -3109,6 +3213,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       staffProfile,
       staffRole,
       isAuthorizedStaff,
+      isGateScannerOnly,
       isSuperAdmin,
       canPublish,
       canManageUsers,
@@ -3194,6 +3299,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       staffProfile,
       staffRole,
       isAuthorizedStaff,
+      isGateScannerOnly,
       isSuperAdmin,
       canPublish,
       canManageUsers,

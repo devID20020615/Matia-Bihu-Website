@@ -392,6 +392,8 @@ function PublicSiteView({
 
 const ADMIN_ROUTE_PREFIXES = [
   '/admin',
+  '/gate-scanner',
+  '/scanner',
   '/login',
   '/cms',
   '/invite',

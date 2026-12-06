@@ -23,6 +23,7 @@ interface UsersTabProps {
 function formatRoleLabel(role: AdminRole): string {
   if (role === 'super_admin') return 'Super Admin';
   if (role === 'admin') return 'Admin';
+  if (role === 'gate_scanner') return 'Gate Scanner';
   return 'Editor';
 }
 
@@ -42,19 +43,25 @@ function buildInviteLinks(invite: {
 }) {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const cleanEmail = invite.email.trim().toLowerCase();
-  const directLoginUrl = `${origin}/admin?invite=1&email=${encodeURIComponent(
+  const isGateScanner = invite.role === 'gate_scanner';
+  const entryPath = isGateScanner ? '/admin/gate-scanner' : '/admin';
+  const directLoginUrl = `${origin}${entryPath}?invite=1&email=${encodeURIComponent(
     cleanEmail
   )}&role=${encodeURIComponent(invite.role)}`;
   const roleLabel = formatRoleLabel(invite.role);
   const greetingName = invite.displayName?.trim() || cleanEmail.split('@')[0];
 
   // Clean, plain-language subject and body designed to stay out of spam filters
-  const subject = `Matia Anchalik Rongali Bihu Sanmilani CMS — ${roleLabel} Access`;
+  const subject = isGateScanner
+    ? `Matia Anchalik Rongali Bihu Sanmilani — QR Gate Scanner Access`
+    : `Matia Anchalik Rongali Bihu Sanmilani CMS — ${roleLabel} Access`;
 
   const emailBody = [
     `Namaskar ${greetingName},`,
     '',
-    `Your Google account (${cleanEmail}) now has ${roleLabel} access to the Matia Anchalik Rongali Bihu Sanmilani website dashboard.`,
+    isGateScanner
+      ? `Your Google account (${cleanEmail}) now has QR Gate Scanner access to verify and check in attendee e-tickets at the Matia Anchalik Rongali Bihu Sanmilani entry gate.`
+      : `Your Google account (${cleanEmail}) now has ${roleLabel} access to the Matia Anchalik Rongali Bihu Sanmilani website dashboard.`,
     '',
     `Login Link:`,
     directLoginUrl,
@@ -73,7 +80,9 @@ function buildInviteLinks(invite: {
   const whatsappText = [
     `Namaskar ${greetingName},`,
     '',
-    `You have been granted *${roleLabel}* access to the Matia Anchalik Rongali Bihu Sanmilani website CMS.`,
+    isGateScanner
+      ? `You have been granted *${roleLabel}* access for verifying attendee QR e-tickets at the Matia Anchalik Rongali Bihu Sanmilani entry gate.`
+      : `You have been granted *${roleLabel}* access to the Matia Anchalik Rongali Bihu Sanmilani website CMS.`,
     '',
     `Direct Login Link:`,
     directLoginUrl,
@@ -221,7 +230,7 @@ export function UsersTab({ onToast }: UsersTabProps) {
       </div>
 
       {/* Role Reference Strip */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         {[
           {
             role: 'Super Admin',
@@ -234,6 +243,10 @@ export function UsersTab({ onToast }: UsersTabProps) {
           {
             role: 'Editor',
             desc: 'Can edit drafts, upload media, and prepare new draft content for an Admin or Super Admin to publish.',
+          },
+          {
+            role: 'Gate Scanner',
+            desc: 'Locked strictly to the QR Gate Scanner screen only for verifying & checking in passes at the entry gate. Zero access or visibility to any other CMS sections.',
           },
         ].map((r) => (
           <div
@@ -292,6 +305,7 @@ export function UsersTab({ onToast }: UsersTabProps) {
                   className="flex-1 rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] px-2.5 py-2 text-xs"
                 >
                   <option value="editor">Editor</option>
+                  <option value="gate_scanner">Gate Scanner</option>
                   <option value="admin">Admin</option>
                   <option value="super_admin">Super Admin</option>
                 </select>
@@ -471,17 +485,23 @@ export function UsersTab({ onToast }: UsersTabProps) {
                     value={staff.role}
                     disabled={!canManageUsers || isOwner || isSelf}
                     onChange={async (e) => {
-                      await updateAdminUserRecord(staff.uid, {
-                        displayName: staff.displayName,
-                        photoUrl: staff.photoUrl,
-                        role: e.target.value as AdminRole,
-                        active: staff.active,
-                      });
-                      onToast(`Updated role for ${staff.email}.`);
+                      const nextRole = e.target.value as AdminRole;
+                      try {
+                        await updateAdminUserRecord(staff.uid, {
+                          displayName: staff.displayName || staff.email,
+                          photoUrl: staff.photoUrl || '',
+                          role: nextRole,
+                          active: staff.active,
+                        });
+                        onToast(`Updated role for ${staff.email} to ${formatRoleLabel(nextRole)}.`);
+                      } catch (err) {
+                        onToast(err instanceof Error ? err.message : 'Failed to update role.');
+                      }
                     }}
                     className="rounded-md border border-[var(--adm-border)] bg-[var(--adm-bg)] px-2.5 py-1 text-xs disabled:opacity-60"
                   >
                     <option value="editor">Editor</option>
+                    <option value="gate_scanner">Gate Scanner</option>
                     <option value="admin">Admin</option>
                     <option value="super_admin">Super Admin</option>
                   </select>

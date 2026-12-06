@@ -498,23 +498,6 @@ export function playScanErrorTone(): void {
   }, 450);
 }
 
-/**
- * Generates deterministic high-contrast barcode bar widths from a ticket ID string.
- */
-export function generateBarcodeBars(code: string): number[] {
-  const clean = (code || 'MARBS-2027-0000').toUpperCase();
-  const bars: number[] = [2, 1, 2, 1, 1, 2]; // start guard
-  for (let i = 0; i < clean.length; i++) {
-    const c = clean.charCodeAt(i);
-    bars.push(((c >> 0) & 3) + 1);
-    bars.push(((c >> 2) & 1) + 1);
-    bars.push(((c >> 3) & 2) + 1);
-    bars.push(((c >> 5) & 1) + 1);
-  }
-  bars.push(2, 1, 1, 2, 1, 2); // stop guard
-  return bars;
-}
-
 function loadImageSafe(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     if (!src) {
@@ -546,16 +529,17 @@ function drawRoundedRectPath(
   h: number,
   r: number
 ) {
+  const radius = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
 }
 
@@ -567,16 +551,15 @@ function drawGamosaBorder(
   crimson: string,
   gold: string
 ) {
-  // Traditional Assamese Gamosa diamond phool strip
   ctx.save();
   ctx.fillStyle = crimson;
   ctx.fillRect(x, y, width, 5);
   ctx.fillStyle = gold;
   ctx.fillRect(x, y + 6, width, 2);
 
-  const step = 28;
+  const step = 30;
   const cy = y + 18;
-  for (let px = x + 14; px < x + width - 10; px += step) {
+  for (let px = x + 15; px < x + width - 10; px += step) {
     ctx.fillStyle = crimson;
     ctx.beginPath();
     ctx.moveTo(px, cy - 7);
@@ -603,44 +586,84 @@ function drawGamosaBorder(
   ctx.restore();
 }
 
-function drawWrappedText(
+/**
+ * Splits text into wrapped lines that strictly fit within maxWidth, breaking long tokens if needed.
+ * Never silently overlaps adjacent elements.
+ */
+function measureWrappedLines(
   ctx: CanvasRenderingContext2D,
   text: string,
-  x: number,
-  y: number,
   maxWidth: number,
-  lineHeight: number,
-  maxLines = 2
-): number {
-  const words = String(text || '').split(/\s+/);
-  let line = '';
-  let linesDrawn = 0;
-  let curY = y;
+  maxLines = 4
+): string[] {
+  const clean = String(text || '').trim();
+  if (!clean) return ['—'];
 
-  for (let i = 0; i < words.length; i++) {
-    const testLine = line ? `${line} ${words[i]}` : words[i];
-    if (ctx.measureText(testLine).width > maxWidth && line) {
-      linesDrawn += 1;
-      if (linesDrawn >= maxLines) {
-        let clipped = line;
-        while (ctx.measureText(`${clipped}…`).width > maxWidth && clipped.length > 3) {
-          clipped = clipped.slice(0, -1);
-        }
-        ctx.fillText(`${clipped}…`, x, curY);
-        return curY + lineHeight;
-      }
-      ctx.fillText(line, x, curY);
-      line = words[i];
-      curY += lineHeight;
+  const rawWords = clean.split(/\s+/);
+  const tokens: string[] = [];
+
+  // Break any single ultra-long token that exceeds maxWidth
+  for (const w of rawWords) {
+    if (ctx.measureText(w).width <= maxWidth) {
+      tokens.push(w);
     } else {
-      line = testLine;
+      let chunk = '';
+      for (const ch of w) {
+        if (chunk && ctx.measureText(chunk + ch).width > maxWidth) {
+          tokens.push(chunk);
+          chunk = ch;
+        } else {
+          chunk += ch;
+        }
+      }
+      if (chunk) tokens.push(chunk);
     }
   }
-  if (line) {
-    ctx.fillText(line, x, curY);
-    curY += lineHeight;
+
+  const lines: string[] = [];
+  let current = '';
+
+  for (let i = 0; i < tokens.length; i++) {
+    const candidate = current ? `${current} ${tokens[i]}` : tokens[i];
+    if (ctx.measureText(candidate).width > maxWidth && current) {
+      lines.push(current);
+      if (lines.length >= maxLines - 1) {
+        let rest = tokens.slice(i).join(' ');
+        if (ctx.measureText(rest).width > maxWidth) {
+          while (rest.length > 3 && ctx.measureText(`${rest}…`).width > maxWidth) {
+            rest = rest.slice(0, -1);
+          }
+          rest = `${rest}…`;
+        }
+        lines.push(rest);
+        return lines;
+      }
+      current = tokens[i];
+    } else {
+      current = candidate;
+    }
   }
-  return curY;
+  if (current) lines.push(current);
+  return lines.length > 0 ? lines : ['—'];
+}
+
+function drawLines(
+  ctx: CanvasRenderingContext2D,
+  lines: string[],
+  x: number,
+  topBaselineY: number,
+  lineHeight: number,
+  align: CanvasTextAlign = 'left'
+): number {
+  const prevAlign = ctx.textAlign;
+  ctx.textAlign = align;
+  let y = topBaselineY;
+  for (const line of lines) {
+    ctx.fillText(line, x, y);
+    y += lineHeight;
+  }
+  ctx.textAlign = prevAlign;
+  return y;
 }
 
 export interface TicketRenderData {
@@ -657,392 +680,549 @@ export interface TicketRenderData {
 }
 
 /**
- * Renders a crisp 2x collectible VIP Digital E-Ticket Pass onto an HTML5 Canvas (840x1480).
+ * Renders a crisp 2x vertical concert/cultural Digital E-Ticket Pass onto an HTML5 Canvas
+ * with dynamic vertical height calculation so text never clips or overlaps (zero barcodes).
  */
 export async function renderTicketToCanvas(
   ticket: TicketRenderData,
   design: TicketDesignConfig
 ): Promise<HTMLCanvasElement> {
-  const W = 840;
-  const H = 1480;
+  const W = 860;
+  const pad = 34;
+  const cardX = pad;
+  const cardY = pad;
+  const cardW = W - pad * 2;
+  const innerX = cardX + 42;
+  const innerW = cardW - 84;
+  const notchR = 24;
+
+  // Offscreen measurement context
+  const measureCanvas = document.createElement('canvas');
+  measureCanvas.width = W;
+  measureCanvas.height = 100;
+  const mctx = measureCanvas.getContext('2d');
+  if (!mctx) throw new Error('Canvas 2D context unavailable');
+
+  const isCheckedIn = ticket.status === 'checked_in';
+  const isCancelled = ticket.status === 'cancelled';
+  const isPending = ticket.status === 'pending';
+  const statusLabel = isCancelled
+    ? 'CANCELLED'
+    : isCheckedIn
+      ? 'CHECKED IN'
+      : isPending
+        ? 'PENDING'
+        : 'VALID PASS';
+
+  const bgFrom = design.bgFrom || '#170d0b';
+  const bgTo = design.bgTo || '#2c1310';
+  const accentCol = design.accentColor || '#d3a347';
+  const badgeCol = design.badgeColor || '#8a151e';
+  const textCol = design.textColor || '#efe5ce';
+  const mutedCol = `${textCol}b3`;
+  const statusColor = isCancelled
+    ? '#f87171'
+    : isCheckedIn
+      ? '#34d399'
+      : isPending
+        ? '#fbbf24'
+        : accentCol;
+
+  const fontSans600 = (sz: number) => `600 ${sz}px "Hanken Grotesk", system-ui, sans-serif`;
+  const fontSans700 = (sz: number) => `700 ${sz}px "Hanken Grotesk", system-ui, sans-serif`;
+  const fontSerif700 = (sz: number) => `700 ${sz}px "Cormorant Garamond", Georgia, serif`;
+  const fontMono600 = (sz: number) => `600 ${sz}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  const fontMono700 = (sz: number) => `700 ${sz}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+
+  // Pre-load images in parallel
+  const qrPayload = encodeTicketQrPayload(ticket.ticketId, ticket.verificationHash);
+  const [logoImg, singerImg, qrDataUrl] = await Promise.all([
+    design.showLogo && design.logoUrl ? loadImageSafe(design.logoUrl) : Promise.resolve(null),
+    design.showSingerPhoto && design.singerPhotoUrl
+      ? loadImageSafe(design.singerPhotoUrl)
+      : Promise.resolve(null),
+    QRCode.toDataURL(qrPayload, {
+      width: 340,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#111111', light: '#ffffff' },
+    }),
+  ]);
+  const qrImg = await loadImageSafe(qrDataUrl);
+
+  // ===== PASS 1: EXACT VERTICAL MEASUREMENT =====
+  // Top Gamosa takes 36px at cardY + 14 (ends at cardY + 50)
+  let curY = cardY + 76;
+
+  // 1. Eyebrow + Status Pill Row
+  mctx.font = fontMono700(15);
+  const statusPillW = Math.ceil(mctx.measureText(statusLabel).width + 32);
+  const statusPillH = 34;
+  const eyebrowMaxW = innerW - statusPillW - 18;
+  mctx.font = fontSans600(16);
+  const eyebrowLines = measureWrappedLines(
+    mctx,
+    (design.eventSubtitle || '51ST CULTURAL NIGHT · OFFICIAL E-TICKET').toUpperCase(),
+    eyebrowMaxW,
+    2
+  );
+  const eyebrowBlockH = Math.max(statusPillH, eyebrowLines.length * 22);
+  const eyebrowY = curY;
+  curY += eyebrowBlockH + 20;
+
+  // 2. Logo + Event Title + Location Pill
+  const hasLogo = Boolean(logoImg);
+  const logoSize = 82;
+  const titleX = hasLogo ? innerX + logoSize + 20 : innerX;
+  const titleMaxW = innerW - (hasLogo ? logoSize + 20 : 0);
+  mctx.font = fontSerif700(36);
+  const titleLines = measureWrappedLines(
+    mctx,
+    design.eventTitle || 'Matia Anchalik Rongali Bihu Sanmilani',
+    titleMaxW,
+    3
+  );
+  const locationPillH = 30;
+  const titleBlockH = Math.max(hasLogo ? logoSize : 0, titleLines.length * 42 + 12 + locationPillH);
+  const brandHeaderY = curY;
+  curY += titleBlockH + 26;
+
+  // 3. Framed Singer Photo + Dedicated Caption Footer (Zero overlapping badges)
+  const photoBoxY = curY;
+  const photoImgH = Math.round((innerW * 10) / 16); // clean 16:10 aspect ratio
+  mctx.font = fontSans600(15);
+  const artistNightLines = measureWrappedLines(
+    mctx,
+    (design.featuredArtistNight || ticket.eventNight || 'CULTURAL NIGHT').toUpperCase(),
+    innerW - 44,
+    2
+  );
+  mctx.font = fontSerif700(32);
+  const artistNameLines = measureWrappedLines(
+    mctx,
+    design.featuredArtistName || 'Featured Live Performance',
+    innerW - 44,
+    2
+  );
+  const artistCaptionH = 18 + artistNightLines.length * 21 + 6 + artistNameLines.length * 36 + 18;
+  const photoTotalH = design.showSingerPhoto ? photoImgH + artistCaptionH : 0;
+  if (design.showSingerPhoto) {
+    curY += photoTotalH + 22;
+  }
+
+  // 4. Dedicated Pass Tier & Price Strip
+  const tierStripY = curY;
+  const priceStr =
+    ticket.totalAmount > 0 ? `₹${ticket.totalAmount.toLocaleString('en-IN')}` : 'FREE ENTRY';
+  mctx.font = fontMono700(22);
+  const priceBoxW = design.showPrice ? Math.ceil(mctx.measureText(priceStr).width + 36) : 0;
+  const tierMaxW = innerW - 44 - (design.showPrice ? priceBoxW + 18 : 0);
+  mctx.font = fontSans700(22);
+  const tierLines = measureWrappedLines(
+    mctx,
+    (ticket.tierName || 'FESTIVAL PASS').toUpperCase(),
+    tierMaxW,
+    2
+  );
+  const tierStripH = Math.max(76, 20 + 18 + tierLines.length * 27 + 16);
+  curY += tierStripH + 22;
+
+  // 5. Structured Attendee & Event Details Box
+  const detailsBoxY = curY;
+  const boxPadX = 28;
+  const boxPadY = 24;
+  const boxInnerW = innerW - boxPadX * 2;
+  const halfColW = (boxInnerW - 26) / 2;
+
+  mctx.font = fontSerif700(36);
+  const guestNameLines = measureWrappedLines(mctx, ticket.fullName || 'Guest Name', boxInnerW, 3);
+  const guestBlockH = 22 + guestNameLines.length * 40 + 18;
+
+  mctx.font = fontSans600(21);
+  const phoneLines = measureWrappedLines(mctx, formatIndianPhone(ticket.phone), halfColW, 2);
+  const admitsStr = `${ticket.quantity} ${ticket.quantity === 1 ? 'Guest' : 'Guests'} · ${ticket.entryZone || 'Main Ground'}`;
+  const admitsLines = measureWrappedLines(mctx, admitsStr, halfColW, 3);
+  const row2H = 22 + Math.max(phoneLines.length, admitsLines.length) * 28 + 20;
+
+  const dateLines = measureWrappedLines(
+    mctx,
+    ticket.eventNight || design.eventDate || '16–18 April 2027',
+    halfColW,
+    3
+  );
+  const gateLines = measureWrappedLines(mctx, design.gateTime || '5:30 PM IST', halfColW, 2);
+  const row3H = 22 + Math.max(dateLines.length, gateLines.length) * 28 + 20;
+
+  const venueLines = measureWrappedLines(
+    mctx,
+    design.venue || 'Matia Open-Sky Stage, Goalpara, Assam',
+    boxInnerW,
+    3
+  );
+  const venueBlockH = 22 + venueLines.length * 28;
+
+  const detailsBoxH = boxPadY + guestBlockH + 18 + row2H + row3H + 18 + venueBlockH + boxPadY;
+  curY += detailsBoxH + 34;
+
+  // 6. Perforated Stub Line Y
+  const stubY = curY;
+
+  // 7. Bottom Stub: Centered Pure-White QR Scan Box + Unique Ticket ID + Footer Note
+  const qrBoxSize = 276;
+  const qrBoxY = stubY + 34;
+  const ticketIdSectionY = qrBoxY + qrBoxSize + 34;
+
+  mctx.font = fontSans600(16);
+  const footerNoteText =
+    design.footerNote ||
+    'Present this QR pass at the Matia Entry Gate for single-scan verification. Keep your screen brightness high.';
+  const footerLines = measureWrappedLines(mctx, footerNoteText, innerW - 40, 4);
+  const footerStartY = ticketIdSectionY + 104;
+  const footerEndY = footerStartY + footerLines.length * 24;
+
+  // Bottom Gamosa (36px) + inner padding
+  const cardH = Math.ceil(footerEndY - cardY + 70);
+  const H = cardH + pad * 2;
+
+  // ===== PASS 2: HIGH-RES CANVAS RENDERING =====
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable');
 
-  const pad = 36;
-  const cardX = pad;
-  const cardY = pad;
-  const cardW = W - pad * 2;
-  const cardH = H - pad * 2;
-  const stubY = 1045;
-  const notchR = 26;
-
-  // Outer transparent-friendly warm dark backdrop
-  ctx.fillStyle = '#0c0706';
+  // Outer dark backdrop
+  ctx.fillStyle = '#0b0605';
   ctx.fillRect(0, 0, W, H);
 
-  // Clip main ticket card with perforated stub notches on left & right
+  const traceCardOutline = () => {
+    const r = 34;
+    ctx.beginPath();
+    ctx.moveTo(cardX + r, cardY);
+    ctx.lineTo(cardX + cardW - r, cardY);
+    ctx.quadraticCurveTo(cardX + cardW, cardY, cardX + cardW, cardY + r);
+    ctx.lineTo(cardX + cardW, stubY - notchR);
+    ctx.arc(cardX + cardW, stubY, notchR, -Math.PI / 2, Math.PI / 2, true);
+    ctx.lineTo(cardX + cardW, cardY + cardH - r);
+    ctx.quadraticCurveTo(cardX + cardW, cardY + cardH, cardX + cardW - r, cardY + cardH);
+    ctx.lineTo(cardX + r, cardY + cardH);
+    ctx.quadraticCurveTo(cardX, cardY + cardH, cardX, cardY + cardH - r);
+    ctx.lineTo(cardX, stubY + notchR);
+    ctx.arc(cardX, stubY, notchR, Math.PI / 2, -Math.PI / 2, true);
+    ctx.lineTo(cardX, cardY + r);
+    ctx.quadraticCurveTo(cardX, cardY, cardX + r, cardY);
+    ctx.closePath();
+  };
+
   ctx.save();
-  ctx.beginPath();
-  const r = 30;
-  ctx.moveTo(cardX + r, cardY);
-  ctx.lineTo(cardX + cardW - r, cardY);
-  ctx.quadraticCurveTo(cardX + cardW, cardY, cardX + cardW, cardY + r);
-  ctx.lineTo(cardX + cardW, stubY - notchR);
-  ctx.arc(cardX + cardW, stubY, notchR, -Math.PI / 2, Math.PI / 2, true);
-  ctx.lineTo(cardX + cardW, cardY + cardH - r);
-  ctx.quadraticCurveTo(cardX + cardW, cardY + cardH, cardX + cardW - r, cardY + cardH);
-  ctx.lineTo(cardX + r, cardY + cardH);
-  ctx.quadraticCurveTo(cardX, cardY + cardH, cardX, cardY + cardH - r);
-  ctx.lineTo(cardX, stubY + notchR);
-  ctx.arc(cardX, stubY, notchR, Math.PI / 2, -Math.PI / 2, true);
-  ctx.lineTo(cardX, cardY + r);
-  ctx.quadraticCurveTo(cardX, cardY, cardX + r, cardY);
-  ctx.closePath();
+  traceCardOutline();
 
   const grad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
-  grad.addColorStop(0, design.bgFrom || '#170d0b');
-  grad.addColorStop(1, design.bgTo || '#2a1210');
+  grad.addColorStop(0, bgFrom);
+  grad.addColorStop(1, bgTo);
   ctx.fillStyle = grad;
   ctx.fill();
   ctx.clip();
 
-  // Subtle ambient golden radial glow behind header
-  const glow = ctx.createRadialGradient(W / 2, cardY + 180, 40, W / 2, cardY + 260, 440);
-  glow.addColorStop(0, `${design.accentColor || '#d3a347'}2e`);
+  // Subtle ambient Muga gold radial glow
+  const glow = ctx.createRadialGradient(W / 2, cardY + 180, 30, W / 2, cardY + 240, 440);
+  glow.addColorStop(0, `${accentCol}2a`);
   glow.addColorStop(1, 'transparent');
   ctx.fillStyle = glow;
   ctx.fillRect(cardX, cardY, cardW, cardH);
 
-  // Top & Bottom Assamese Gamosa Borders
-  drawGamosaBorder(ctx, cardX, cardY + 14, cardW, design.badgeColor || '#8a151e', design.accentColor || '#d3a347');
-  drawGamosaBorder(ctx, cardX, cardY + cardH - 50, cardW, design.badgeColor || '#8a151e', design.accentColor || '#d3a347');
+  // Top & Bottom Assamese Gamosa Heritage Borders
+  drawGamosaBorder(ctx, cardX, cardY + 14, cardW, badgeCol, accentCol);
+  drawGamosaBorder(ctx, cardX, cardY + cardH - 50, cardW, badgeCol, accentCol);
 
-  // Inner ornamental border
-  ctx.strokeStyle = `${design.accentColor || '#d3a347'}44`;
-  ctx.lineWidth = 1.5;
-  drawRoundedRectPath(ctx, cardX + 20, cardY + 62, cardW - 40, cardH - 124, 18);
+  // 1. Render Eyebrow + Unrotated Status Tag
+  ctx.fillStyle = accentCol;
+  ctx.font = fontSans600(16);
+  drawLines(ctx, eyebrowLines, innerX, eyebrowY + 18, 22, 'left');
+
+  const pillX = innerX + innerW - statusPillW;
+  drawRoundedRectPath(ctx, pillX, eyebrowY, statusPillW, statusPillH, 10);
+  ctx.fillStyle = `${statusColor}22`;
+  ctx.fill();
+  ctx.strokeStyle = `${statusColor}aa`;
+  ctx.lineWidth = 1.8;
   ctx.stroke();
+  ctx.fillStyle = statusColor;
+  ctx.font = fontMono700(15);
+  ctx.textAlign = 'center';
+  ctx.fillText(statusLabel, pillX + statusPillW / 2, eyebrowY + 22);
+  ctx.textAlign = 'left';
 
-  const textCol = design.textColor || '#efe5ce';
-  const accentCol = design.accentColor || '#d3a347';
-  const badgeCol = design.badgeColor || '#8a151e';
-  const mutedCol = `${textCol}aa`;
-
-  // Header: Logo + Event Title + Subtitle + Status Stamp
-  let cursorY = cardY + 86;
-  const innerX = cardX + 44;
-  const innerW = cardW - 88;
-
-  if (design.showLogo && design.logoUrl) {
-    const logoImg = await loadImageSafe(design.logoUrl);
-    if (logoImg) {
-      ctx.drawImage(logoImg, innerX, cursorY, 72, 72);
-    }
+  // 2. Render Official Crest + Event Title + Matia Location Badge
+  if (logoImg) {
+    drawRoundedRectPath(ctx, innerX, brandHeaderY, logoSize, logoSize, 16);
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.fill();
+    ctx.strokeStyle = `${accentCol}55`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.drawImage(logoImg, innerX + 9, brandHeaderY + 9, logoSize - 18, logoSize - 18);
   }
 
-  const titleX = design.showLogo && design.logoUrl ? innerX + 90 : innerX;
-  const titleMaxW = innerW - (design.showLogo && design.logoUrl ? 90 : 0) - 160;
-
-  ctx.fillStyle = accentCol;
-  ctx.font = '600 17px "Hanken Grotesk", system-ui, sans-serif';
-  ctx.fillText((design.eventSubtitle || 'OFFICIAL CULTURAL NIGHT PASS').toUpperCase().slice(0, 42), titleX, cursorY + 20);
-
   ctx.fillStyle = textCol;
-  ctx.font = '700 31px "Cormorant Garamond", Georgia, serif';
-  drawWrappedText(
-    ctx,
-    design.eventTitle || 'Matia Anchalik Rongali Bihu Sanmilani',
-    titleX,
-    cursorY + 54,
-    titleMaxW + 25,
-    34,
-    2
-  );
+  ctx.font = fontSerif700(36);
+  const afterTitleY = drawLines(ctx, titleLines, titleX, brandHeaderY + 34, 42, 'left');
 
-  // Status Stamp (Top Right)
-  const isCheckedIn = ticket.status === 'checked_in';
-  const isCancelled = ticket.status === 'cancelled';
-  const stampLabel = isCancelled ? 'CANCELLED' : isCheckedIn ? 'CHECKED IN' : 'VALID PASS';
-  const stampColor = isCancelled ? '#ef4444' : isCheckedIn ? '#10b981' : accentCol;
-  ctx.save();
-  ctx.translate(cardX + cardW - 118, cursorY + 34);
-  ctx.rotate(-0.08);
-  ctx.strokeStyle = stampColor;
-  ctx.lineWidth = 2.5;
-  drawRoundedRectPath(ctx, -74, -22, 148, 44, 8);
-  ctx.fillStyle = `${stampColor}1f`;
+  // Location Badge ("Matia, Goalpara, Assam")
+  const locText = 'MATIA, GOALPARA, ASSAM';
+  ctx.font = fontSans600(14);
+  const locBadgeW = Math.min(titleMaxW, Math.ceil(ctx.measureText(locText).width + 34));
+  const locBadgeY = afterTitleY - 2;
+  drawRoundedRectPath(ctx, titleX, locBadgeY, locBadgeW, locationPillH, 8);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
   ctx.fill();
+  ctx.strokeStyle = `${accentCol}48`;
+  ctx.lineWidth = 1.2;
   ctx.stroke();
-  ctx.fillStyle = stampColor;
-  ctx.font = '700 16px "Hanken Grotesk", system-ui, monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText(stampLabel, 0, 6);
-  ctx.restore();
+  // Small gold dot marker
+  ctx.fillStyle = accentCol;
+  ctx.beginPath();
+  ctx.arc(titleX + 14, locBadgeY + locationPillH / 2, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = `${textCol}e0`;
+  ctx.fillText(locText, titleX + 24, locBadgeY + 20);
 
-  cursorY += 108;
-
-  // Featured Artist / Singer Photo Frame
+  // 3. Render Framed Singer Photo + Dedicated Caption Footer
   if (design.showSingerPhoto) {
-    const photoH = 335;
     ctx.save();
-    drawRoundedRectPath(ctx, innerX, cursorY, innerW, photoH, 16);
-    ctx.fillStyle = '#0f0908';
+    drawRoundedRectPath(ctx, innerX, photoBoxY, innerW, photoTotalH, 22);
+    ctx.fillStyle = '#0c0605';
     ctx.fill();
     ctx.clip();
 
-    const singerImg = await loadImageSafe(design.singerPhotoUrl);
     if (singerImg && singerImg.naturalWidth > 0) {
       const iw = singerImg.naturalWidth;
       const ih = singerImg.naturalHeight;
-      const boxRatio = innerW / photoH;
+      const boxRatio = innerW / photoImgH;
       const imgRatio = iw / ih;
-      let drawW = innerW;
-      let drawH = photoH;
-      let dx = innerX;
-      let dy = cursorY;
+      const posX = (Number.isFinite(design.singerPhotoPosX) ? design.singerPhotoPosX : 50) / 100;
+      const posY = (Number.isFinite(design.singerPhotoPosY) ? design.singerPhotoPosY : 18) / 100;
 
+      let drawW = innerW;
+      let drawH = photoImgH;
       if (design.singerPhotoFit === 'contain') {
         if (imgRatio > boxRatio) {
           drawW = innerW;
           drawH = innerW / imgRatio;
         } else {
-          drawH = photoH;
-          drawW = photoH * imgRatio;
+          drawH = photoImgH;
+          drawW = photoImgH * imgRatio;
         }
-        dx = innerX + (innerW - drawW) * (design.singerPhotoPosX / 100);
-        dy = cursorY + (photoH - drawH) * (design.singerPhotoPosY / 100);
       } else {
         if (imgRatio > boxRatio) {
-          drawH = photoH;
-          drawW = photoH * imgRatio;
+          drawH = photoImgH;
+          drawW = photoImgH * imgRatio;
         } else {
           drawW = innerW;
           drawH = innerW / imgRatio;
         }
-        dx = innerX + (innerW - drawW) * (design.singerPhotoPosX / 100);
-        dy = cursorY + (photoH - drawH) * (design.singerPhotoPosY / 100);
       }
+      const dx = innerX + (innerW - drawW) * posX;
+      const dy = photoBoxY + (photoImgH - drawH) * posY;
+
+      // Clip photo strictly to top photoImgH band so it never bleeds into caption footer
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(innerX, photoBoxY, innerW, photoImgH);
+      ctx.clip();
       ctx.drawImage(singerImg, dx, dy, drawW, drawH);
+
+      // Subtle bottom edge blend
+      const edgeGrad = ctx.createLinearGradient(0, photoBoxY + photoImgH - 70, 0, photoBoxY + photoImgH);
+      edgeGrad.addColorStop(0, 'rgba(12,6,5,0)');
+      edgeGrad.addColorStop(1, 'rgba(12,6,5,0.72)');
+      ctx.fillStyle = edgeGrad;
+      ctx.fillRect(innerX, photoBoxY + photoImgH - 70, innerW, 70);
+      ctx.restore();
     }
 
-    // Bottom vignette on photo
-    const vig = ctx.createLinearGradient(0, cursorY + photoH * 0.42, 0, cursorY + photoH);
-    vig.addColorStop(0, 'rgba(12,6,5,0)');
-    vig.addColorStop(1, 'rgba(12,6,5,0.92)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(innerX, cursorY, innerW, photoH);
-
-    // Tier pill badge top-left inside photo
-    ctx.fillStyle = badgeCol;
-    const tierBadgeText = (ticket.tierName || 'VIP PASS').toUpperCase();
-    ctx.font = '700 17px "Hanken Grotesk", system-ui, sans-serif';
-    const badgeW = Math.min(innerW - 40, ctx.measureText(tierBadgeText).width + 38);
-    drawRoundedRectPath(ctx, innerX + 18, cursorY + 18, badgeW, 38, 8);
-    ctx.fill();
-    ctx.fillStyle = '#fff8ec';
-    ctx.fillText(tierBadgeText, innerX + 37, cursorY + 43);
-
-    // Price badge top-right inside photo
-    if (design.showPrice) {
-      const priceStr =
-        ticket.totalAmount > 0 ? `₹${ticket.totalAmount.toLocaleString('en-IN')}` : 'FREE ENTRY';
-      const pw = ctx.measureText(priceStr).width + 34;
-      ctx.fillStyle = 'rgba(12,6,5,0.78)';
-      drawRoundedRectPath(ctx, innerX + innerW - pw - 18, cursorY + 18, pw, 38, 8);
-      ctx.fill();
-      ctx.strokeStyle = `${accentCol}88`;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = accentCol;
-      ctx.fillText(priceStr, innerX + innerW - pw - 1, cursorY + 43);
-    }
-
-    // Featured artist caption bottom-left
-    ctx.fillStyle = accentCol;
-    ctx.font = '600 15px "Hanken Grotesk", system-ui, sans-serif';
-    ctx.fillText((design.featuredArtistNight || ticket.eventNight || 'CULTURAL NIGHT').toUpperCase(), innerX + 22, cursorY + photoH - 52);
-
-    ctx.fillStyle = '#fff8ec';
-    ctx.font = '700 34px "Cormorant Garamond", Georgia, serif';
-    ctx.fillText(design.featuredArtistName || 'Featured Live Performance', innerX + 22, cursorY + photoH - 18);
-    ctx.restore();
-
-    // Frame stroke
-    ctx.strokeStyle = `${accentCol}66`;
-    ctx.lineWidth = 1.5;
-    drawRoundedRectPath(ctx, innerX, cursorY, innerW, photoH, 16);
+    // Dedicated Artist Caption Footer Bar below image
+    const capY = photoBoxY + photoImgH;
+    ctx.fillStyle = 'rgba(10,5,4,0.88)';
+    ctx.fillRect(innerX, capY, innerW, artistCaptionH);
+    ctx.strokeStyle = `${accentCol}3d`;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(innerX, capY);
+    ctx.lineTo(innerX + innerW, capY);
     ctx.stroke();
 
-    cursorY += photoH + 28;
-  } else {
-    // Compact tier banner when singer photo is toggled off
-    ctx.fillStyle = badgeCol;
-    drawRoundedRectPath(ctx, innerX, cursorY, innerW, 56, 12);
-    ctx.fill();
+    ctx.fillStyle = accentCol;
+    ctx.font = fontSans600(15);
+    const afterNightY = drawLines(ctx, artistNightLines, innerX + 22, capY + 32, 21, 'left');
+
     ctx.fillStyle = '#fff8ec';
-    ctx.font = '700 22px "Hanken Grotesk", system-ui, sans-serif';
-    ctx.fillText((ticket.tierName || 'VIP PASS').toUpperCase(), innerX + 22, cursorY + 36);
-    if (design.showPrice) {
-      const priceStr =
-        ticket.totalAmount > 0 ? `₹${ticket.totalAmount.toLocaleString('en-IN')}` : 'FREE ENTRY';
-      ctx.textAlign = 'right';
-      ctx.fillStyle = accentCol;
-      ctx.fillText(priceStr, innerX + innerW - 22, cursorY + 36);
-      ctx.textAlign = 'left';
-    }
-    cursorY += 80;
+    ctx.font = fontSerif700(32);
+    drawLines(ctx, artistNameLines, innerX + 22, afterNightY + 14, 36, 'left');
+
+    ctx.restore();
+
+    // Outer frame stroke
+    ctx.strokeStyle = `${accentCol}5c`;
+    ctx.lineWidth = 1.8;
+    drawRoundedRectPath(ctx, innerX, photoBoxY, innerW, photoTotalH, 22);
+    ctx.stroke();
   }
 
-  // Attendee Info Grid (2 columns)
-  const colW = (innerW - 24) / 2;
+  // 4. Render Dedicated Pass Tier & Price Strip
+  drawRoundedRectPath(ctx, innerX, tierStripY, innerW, tierStripH, 16);
+  ctx.fillStyle = badgeCol;
+  ctx.fill();
+  ctx.strokeStyle = `${accentCol}66`;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
 
-  const drawField = (label: string, value: string, x: number, y: number, maxW: number, large = false) => {
-    ctx.fillStyle = mutedCol;
-    ctx.font = '600 14px "Hanken Grotesk", system-ui, sans-serif';
-    ctx.fillText(label.toUpperCase(), x, y);
+  ctx.fillStyle = 'rgba(255,248,236,0.78)';
+  ctx.font = fontMono600(13);
+  ctx.fillText('PASS TIER', innerX + 22, tierStripY + 26);
 
-    ctx.fillStyle = textCol;
-    ctx.font = large
-      ? '700 30px "Cormorant Garamond", Georgia, serif'
-      : '600 22px "Hanken Grotesk", system-ui, sans-serif';
-    drawWrappedText(ctx, value || '—', x, y + (large ? 34 : 30), maxW, large ? 32 : 26, 2);
-  };
+  ctx.fillStyle = '#fff8ec';
+  ctx.font = fontSans700(22);
+  drawLines(ctx, tierLines, innerX + 22, tierStripY + 54, 27, 'left');
 
-  // Row 1: Attendee Name (Full width)
-  drawField('PASS HOLDER / ATTENDEE', ticket.fullName, innerX, cursorY, innerW, true);
-  cursorY += 80;
+  if (design.showPrice) {
+    const pBoxH = 44;
+    const pBoxX = innerX + innerW - priceBoxW - 18;
+    const pBoxY = tierStripY + (tierStripH - pBoxH) / 2;
+    drawRoundedRectPath(ctx, pBoxX, pBoxY, priceBoxW, pBoxH, 12);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fill();
+    ctx.strokeStyle = `${accentCol}77`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = accentCol;
+    ctx.font = fontMono700(22);
+    ctx.textAlign = 'center';
+    ctx.fillText(priceStr, pBoxX + priceBoxW / 2, pBoxY + 29);
+    ctx.textAlign = 'left';
+  }
 
-  // Row 2: Contact & Passes
-  drawField('WHATSAPP / CONTACT', formatIndianPhone(ticket.phone), innerX, cursorY, colW);
-  drawField(
-    'ADMITS / ENTRY ZONE',
-    `${ticket.quantity} ${ticket.quantity === 1 ? 'Guest' : 'Guests'} · ${ticket.entryZone || 'Main Ground'}`,
-    innerX + colW + 24,
-    cursorY,
-    colW
-  );
-  cursorY += 80;
+  // 5. Render Structured Attendee & Event Details Box
+  drawRoundedRectPath(ctx, innerX, detailsBoxY, innerW, detailsBoxH, 20);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fill();
+  ctx.strokeStyle = `${accentCol}3d`;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
 
-  // Row 3: Event Date & Gate Time
-  drawField('EVENT DATE / NIGHT', ticket.eventNight || design.eventDate, innerX, cursorY, colW);
-  drawField('GATES OPEN', design.gateTime || '5:30 PM IST', innerX + colW + 24, cursorY, colW);
-  cursorY += 80;
+  let dy = detailsBoxY + boxPadY;
+  const bxLeft = innerX + boxPadX;
+  const bxRight = bxLeft + halfColW + 26;
 
-  // Row 4: Venue (Full width)
-  drawField('VENUE', design.venue || 'Matia, Goalpara, Assam', innerX, cursorY, innerW);
+  // Guest Name
+  ctx.fillStyle = mutedCol;
+  ctx.font = fontMono600(14);
+  ctx.fillText('GUEST NAME', bxLeft, dy + 14);
+  ctx.fillStyle = textCol;
+  ctx.font = fontSerif700(36);
+  drawLines(ctx, guestNameLines, bxLeft, dy + 50, 40, 'left');
+  dy += guestBlockH;
 
-  // Perforated Tear Line across stubY
+  // Hairline divider
+  ctx.strokeStyle = `${accentCol}2a`;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(bxLeft, dy);
+  ctx.lineTo(bxLeft + boxInnerW, dy);
+  ctx.stroke();
+  dy += 18;
+
+  // Row 2: Contact Number & Admits / Entry Zone
+  ctx.fillStyle = mutedCol;
+  ctx.font = fontMono600(13);
+  ctx.fillText('CONTACT NUMBER', bxLeft, dy + 14);
+  ctx.fillText('ADMITS & ZONE', bxRight, dy + 14);
+
+  ctx.fillStyle = textCol;
+  ctx.font = fontMono600(20);
+  drawLines(ctx, phoneLines, bxLeft, dy + 42, 28, 'left');
+  ctx.font = fontSans600(21);
+  drawLines(ctx, admitsLines, bxRight, dy + 42, 28, 'left');
+  dy += row2H;
+
+  // Row 3: Event Date & Gates Open
+  ctx.fillStyle = mutedCol;
+  ctx.font = fontMono600(13);
+  ctx.fillText('EVENT DATE', bxLeft, dy + 14);
+  ctx.fillText('GATES OPEN', bxRight, dy + 14);
+
+  ctx.fillStyle = textCol;
+  ctx.font = fontSans600(21);
+  drawLines(ctx, dateLines, bxLeft, dy + 42, 28, 'left');
+  ctx.font = fontMono600(20);
+  drawLines(ctx, gateLines, bxRight, dy + 42, 28, 'left');
+  dy += row3H;
+
+  // Hairline divider
+  ctx.strokeStyle = `${accentCol}2a`;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(bxLeft, dy);
+  ctx.lineTo(bxLeft + boxInnerW, dy);
+  ctx.stroke();
+  dy += 18;
+
+  // Venue
+  ctx.fillStyle = mutedCol;
+  ctx.font = fontMono600(13);
+  ctx.fillText('VENUE', bxLeft, dy + 14);
+  ctx.fillStyle = textCol;
+  ctx.font = fontSans600(21);
+  drawLines(ctx, venueLines, bxLeft, dy + 42, 28, 'left');
+
+  // 6. Perforated Tear Line across stubY
   ctx.save();
-  ctx.strokeStyle = `${accentCol}88`;
+  ctx.strokeStyle = `${accentCol}85`;
   ctx.lineWidth = 2.5;
   ctx.setLineDash([10, 10]);
   ctx.beginPath();
-  ctx.moveTo(cardX + notchR + 12, stubY);
-  ctx.lineTo(cardX + cardW - notchR - 12, stubY);
+  ctx.moveTo(cardX + notchR + 14, stubY);
+  ctx.lineTo(cardX + cardW - notchR - 14, stubY);
   ctx.stroke();
   ctx.restore();
 
-  // Bottom Stub Section (QR Code + Ticket ID + Visual Barcode + Footer Note)
-  const stubTop = stubY + 28;
-  const qrPayload = encodeTicketQrPayload(ticket.ticketId, ticket.verificationHash);
-  const qrDataUrl = await QRCode.toDataURL(qrPayload, {
-    width: 240,
-    margin: 2,
-    errorCorrectionLevel: 'M',
-    color: { dark: '#140b09', light: '#f7f1e3' },
-  });
-  const qrImg = await loadImageSafe(qrDataUrl);
-
-  const qrBoxSize = 216;
-  ctx.fillStyle = '#f7f1e3';
-  drawRoundedRectPath(ctx, innerX, stubTop, qrBoxSize, qrBoxSize, 14);
+  // 7. Bottom Stub: Centered Pure-White Square QR Scan Box + Unique Ticket ID + Footer Note
+  const qrBoxX = (W - qrBoxSize) / 2;
+  drawRoundedRectPath(ctx, qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 22);
+  ctx.fillStyle = '#ffffff';
   ctx.fill();
   ctx.strokeStyle = accentCol;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 3;
   ctx.stroke();
   if (qrImg) {
-    ctx.drawImage(qrImg, innerX + 10, stubTop + 10, qrBoxSize - 20, qrBoxSize - 20);
+    const qrInset = 18;
+    ctx.drawImage(qrImg, qrBoxX + qrInset, qrBoxY + qrInset, qrBoxSize - qrInset * 2, qrBoxSize - qrInset * 2);
   }
 
-  // Right of QR: Ticket ID, Verification Hash, & Barcode
-  const rightX = innerX + qrBoxSize + 30;
-  const rightW = innerW - qrBoxSize - 30;
-
+  ctx.textAlign = 'center';
   ctx.fillStyle = mutedCol;
-  ctx.font = '600 14px "Hanken Grotesk", system-ui, sans-serif';
-  ctx.fillText('OFFICIAL TICKET ID', rightX, stubTop + 20);
+  ctx.font = fontMono600(14);
+  ctx.fillText('UNIQUE TICKET ID', W / 2, ticketIdSectionY);
 
   ctx.fillStyle = accentCol;
-  ctx.font = '700 32px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(ticket.ticketId, rightX, stubTop + 56);
+  ctx.font = fontMono700(34);
+  ctx.fillText(ticket.ticketId, W / 2, ticketIdSectionY + 42);
 
   ctx.fillStyle = mutedCol;
-  ctx.font = '500 15px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(`HASH: ${ticket.verificationHash}`, rightX, stubTop + 84);
-
-  if (design.showBarcode) {
-    const bcY = stubTop + 106;
-    const bcH = 74;
-    ctx.fillStyle = '#f7f1e3';
-    drawRoundedRectPath(ctx, rightX, bcY, rightW, bcH, 10);
-    ctx.fill();
-
-    const bars = generateBarcodeBars(ticket.ticketId);
-    const totalUnits = bars.reduce((a, b) => a + b, 0);
-    const availW = rightW - 28;
-    const unitW = availW / totalUnits;
-    let bx = rightX + 14;
-    bars.forEach((wUnits, idx) => {
-      const bw = wUnits * unitW;
-      if (idx % 2 === 0) {
-        ctx.fillStyle = '#140b09';
-        ctx.fillRect(bx, bcY + 12, Math.max(1.5, bw), bcH - 24);
-      }
-      bx += bw;
-    });
-  }
+  ctx.font = fontMono600(15);
+  ctx.fillText(`VERIFICATION REF: ${ticket.verificationHash}`, W / 2, ticketIdSectionY + 72);
 
   ctx.fillStyle = mutedCol;
-  ctx.font = '500 14px "Hanken Grotesk", system-ui, sans-serif';
-  ctx.fillText('Scan at Matia Entry Gate for verification', rightX, stubTop + 204);
-
-  // Footer rules note
-  const footerY = stubTop + qrBoxSize + 34;
-  ctx.fillStyle = mutedCol;
-  ctx.font = '500 15px "Hanken Grotesk", system-ui, sans-serif';
-  drawWrappedText(
-    ctx,
-    design.footerNote || 'Non-transferable digital pass · Please carry valid ID · Gates open 1 hour before performance.',
-    innerX,
-    footerY,
-    innerW,
-    22,
-    2
-  );
+  ctx.font = fontSans600(16);
+  drawLines(ctx, footerLines, W / 2, footerStartY, 24, 'center');
+  ctx.textAlign = 'left';
 
   ctx.restore();
 
   // Outer card crisp rim stroke
-  ctx.strokeStyle = `${design.accentColor || '#d3a347'}80`;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(cardX + r, cardY);
-  ctx.lineTo(cardX + cardW - r, cardY);
-  ctx.quadraticCurveTo(cardX + cardW, cardY, cardX + cardW, cardY + r);
-  ctx.lineTo(cardX + cardW, stubY - notchR);
-  ctx.arc(cardX + cardW, stubY, notchR, -Math.PI / 2, Math.PI / 2, true);
-  ctx.lineTo(cardX + cardW, cardY + cardH - r);
-  ctx.quadraticCurveTo(cardX + cardW, cardY + cardH, cardX + cardW - r, cardY + cardH);
-  ctx.lineTo(cardX + r, cardY + cardH);
-  ctx.quadraticCurveTo(cardX, cardY + cardH, cardX, cardY + cardH - r);
-  ctx.lineTo(cardX, stubY + notchR);
-  ctx.arc(cardX, stubY, notchR, Math.PI / 2, -Math.PI / 2, true);
-  ctx.lineTo(cardX, cardY + r);
-  ctx.quadraticCurveTo(cardX, cardY, cardX + r, cardY);
-  ctx.closePath();
+  ctx.strokeStyle = `${accentCol}80`;
+  ctx.lineWidth = 2.2;
+  traceCardOutline();
   ctx.stroke();
 
   return canvas;

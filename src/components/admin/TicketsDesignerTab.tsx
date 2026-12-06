@@ -727,12 +727,11 @@ export function TicketsDesignerTab({ onToast }: TicketsDesignerTabProps) {
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-[var(--adm-border)]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--adm-border)]">
                 {(
                   [
                     { key: 'showSingerPhoto', label: 'Singer Photo' },
                     { key: 'showLogo', label: 'Sanmilani Logo' },
-                    { key: 'showBarcode', label: 'Visual Barcode' },
                     { key: 'showPrice', label: 'Price Badge' },
                   ] as const
                 ).map((toggle) => (

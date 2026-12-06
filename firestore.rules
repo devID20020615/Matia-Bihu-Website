@@ -53,7 +53,7 @@ service cloud.firestore {
     }
 
     function isValidRole(role) {
-      return role is string && role in ['super_admin', 'admin', 'editor'];
+      return role is string && role in ['super_admin', 'admin', 'editor', 'gate_scanner'];
     }
 
     // Bootstrapped primary owner (strictly requires verified email, case-insensitive)
@@ -69,8 +69,19 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
     }
 
+    // Full CMS Staff (Super Admin, Admin, Editor) — excludes gate_scanner
     function isActiveStaff() {
-      return isBootstrappedOwner() || (hasAdminDoc() && adminDoc().active == true);
+      return isBootstrappedOwner()
+        || (hasAdminDoc() && adminDoc().active == true && adminDoc().role in ['super_admin', 'admin', 'editor']);
+    }
+
+    // Dedicated Entry-Gate Volunteer Scanner — QR check-in only, zero CMS content/analytics access
+    function isGateScanner() {
+      return hasAdminDoc() && adminDoc().active == true && adminDoc().role == 'gate_scanner';
+    }
+
+    function isAnyActiveStaff() {
+      return isActiveStaff() || isGateScanner();
     }
 
     function isSuperAdmin() {
@@ -762,9 +773,22 @@ service cloud.firestore {
           (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName', 'photoUrl', 'role', 'active', 'updatedAt', 'updatedBy'
           ])) ||
-          (request.auth.uid == adminId && isActiveStaff() && incoming().diff(existing()).affectedKeys().hasOnly([
+          (request.auth.uid == adminId && isAnyActiveStaff() && incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName', 'photoUrl', 'updatedAt', 'updatedBy'
-          ]))
+          ])) ||
+          (
+            request.auth.uid == adminId
+            && isAnyActiveStaff()
+            && incoming().email == request.auth.token.email.lower()
+            && exists(/databases/$(database)/documents/admin_invites/$(request.auth.token.email.lower()))
+            && get(/databases/$(database)/documents/admin_invites/$(request.auth.token.email.lower())).data.active == true
+            && get(/databases/$(database)/documents/admin_invites/$(request.auth.token.email.lower())).data.role == 'gate_scanner'
+            && incoming().role == 'gate_scanner'
+            && incoming().active == existing().active
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'updatedAt', 'updatedBy'
+            ])
+          )
         );
 
       allow delete: if isVerified() && isValidId(adminId) && isSuperAdmin() && adminId != request.auth.uid;
@@ -801,7 +825,7 @@ service cloud.firestore {
       allow create: if isVerified()
         && isValidId(logId)
         && isValidActivityLog(incoming())
-        && isActiveStaff();
+        && isAnyActiveStaff();
 
       allow update: if false;
       allow delete: if false;
@@ -864,10 +888,10 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(tierId) && isAdminOrHigher();
     }
 
-    // ===== Event Ticket Bookings (STRICT PII ISOLATION: Public Create-Only; Staff Read/Verify/Check-In) =====
+    // ===== Event Ticket Bookings (STRICT PII ISOLATION: Public Create-Only; Staff Read/Verify/Check-In; Gate Scanner Check-In Only) =====
     match /ticket_bookings/{bookingId} {
-      allow get: if isValidId(bookingId) && isActiveStaff();
-      allow list: if isActiveStaff();
+      allow get: if isValidId(bookingId) && isAnyActiveStaff();
+      allow list: if isAnyActiveStaff();
 
       allow create: if isValidId(bookingId)
         && isValidTicketBookingFields(incoming(), bookingId)
@@ -900,7 +924,6 @@ service cloud.firestore {
         );
 
       allow update: if isVerified()
-        && isActiveStaff()
         && isValidId(bookingId)
         && isValidTicketBookingFields(incoming(), bookingId)
         && incoming().ticketId == existing().ticketId
@@ -913,13 +936,26 @@ service cloud.firestore {
         && incoming().source == existing().source
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'status',
-          'approvedAt', 'approvedBy', 'approvedByName',
-          'whatsappSentAt', 'whatsappSentBy', 'whatsappSentByName',
-          'checkedInAt', 'checkedInBy', 'checkedInByName',
-          'notes', 'utrReference', 'updatedAt'
-        ]);
+        && (
+          (
+            isActiveStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'approvedAt', 'approvedBy', 'approvedByName',
+              'whatsappSentAt', 'whatsappSentBy', 'whatsappSentByName',
+              'checkedInAt', 'checkedInBy', 'checkedInByName',
+              'notes', 'utrReference', 'updatedAt'
+            ])
+          ) || (
+            isGateScanner()
+            && existing().status in ['pending', 'approved', 'sent']
+            && incoming().status == 'checked_in'
+            && incoming().checkedInBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'checkedInAt', 'checkedInBy', 'checkedInByName', 'updatedAt'
+            ])
+          )
+        );
 
       allow delete: if isVerified() && isValidId(bookingId) && isAdminOrHigher();
     }
@@ -944,7 +980,6 @@ service cloud.firestore {
         );
 
       allow update: if isVerified()
-        && isActiveStaff()
         && isValidId(passId)
         && isValidPublicPass(incoming(), passId)
         && incoming().ticketId == existing().ticketId
@@ -956,7 +991,15 @@ service cloud.firestore {
         && incoming().totalAmount == existing().totalAmount
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          isActiveStaff() ||
+          (
+            isGateScanner()
+            && existing().status in ['pending', 'approved', 'sent']
+            && incoming().status == 'checked_in'
+          )
+        );
 
       allow delete: if isVerified() && isValidId(passId) && isAdminOrHigher();
     }

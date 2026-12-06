@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Html5Qrcode } from 'html5-qrcode';
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import {
   AlertTriangle,
   Camera,
@@ -47,12 +47,13 @@ export function GateScannerTab({ onToast }: GateScannerTabProps) {
     ticketBookings,
     publishedSite,
     workingDraft,
+    isGateScannerOnly,
     checkInTicketBooking,
     lookupTicketBooking,
   } = useCms();
 
   const design =
-    workingDraft.ticketing?.design ||
+    (isGateScannerOnly ? publishedSite.ticketing?.design : workingDraft.ticketing?.design) ||
     publishedSite.ticketing?.design ||
     getDefaultTicketingConfig().design;
 
@@ -232,7 +233,10 @@ export function GateScannerTab({ onToast }: GateScannerTabProps) {
       setCameraStarting(true);
       setCameraError(null);
       try {
-        const html5Qr = new Html5Qrcode(READER_ELEMENT_ID, { verbose: false });
+        const html5Qr = new Html5Qrcode(READER_ELEMENT_ID, {
+          verbose: false,
+          formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+        });
         scannerRef.current = html5Qr;
 
         await html5Qr.start(
@@ -368,10 +372,10 @@ export function GateScannerTab({ onToast }: GateScannerTabProps) {
         <div>
           <h1 className="text-xl font-semibold tracking-tight flex items-center gap-2">
             <QrCode className="w-5 h-5" />
-            Gate QR & Pass Scanner
+            QR Gate Scanner
           </h1>
           <p className="text-xs text-[var(--adm-muted)] mt-0.5">
-            Instant camera QR verification & duplicate-entry protection for Matia entry gate volunteers.
+            Instant QR code verification & duplicate-entry protection for Matia entry gate volunteers.
           </p>
         </div>
 
@@ -566,7 +570,7 @@ export function GateScannerTab({ onToast }: GateScannerTabProps) {
                   type="text"
                   value={manualInput}
                   onChange={(e) => setManualInput(e.target.value)}
-                  placeholder="Enter MARBS-2027-XXXX, 10-digit phone, or attendee name…"
+                  placeholder="Enter Ticket ID (MARBS-2027-XXXX) or 10-digit Phone Number…"
                   className="w-full rounded-lg border border-[var(--adm-border)] bg-[var(--adm-bg)] pl-8 pr-3 py-2 text-xs font-mono outline-none focus:border-[var(--adm-ink)]"
                 />
               </div>
@@ -649,6 +653,12 @@ export function GateScannerTab({ onToast }: GateScannerTabProps) {
                     <span className="font-medium">{design.featuredArtistName}</span>
                   </div>
                 </div>
+
+                {!outcome.autoCheckedIn && outcome.booking.status === 'pending' && (
+                  <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+                    Booking is currently marked <strong>Pending</strong> — allowed for direct check-in at the gate.
+                  </div>
+                )}
 
                 {outcome.autoCheckedIn ? (
                   <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-center text-xs font-semibold text-emerald-700 dark:text-emerald-300">

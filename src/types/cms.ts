@@ -75,7 +75,7 @@ export function normalizeStoryMediaInput(rawInput: string): string {
 }
 
 export type ContentStatus = 'published' | 'draft' | 'archived';
-export type AdminRole = 'super_admin' | 'admin' | 'editor';
+export type AdminRole = 'super_admin' | 'admin' | 'editor' | 'gate_scanner';
 export type MotifType = 'dhol' | 'jaapi' | 'kopou' | 'xorai';
 export type ToneType = 'muga' | 'crimson' | 'stage';
 export type SocialIconKey = 'instagram' | 'whatsapp' | 'youtube' | 'facebook' | 'twitter' | 'globe' | 'mail';
@@ -124,7 +124,6 @@ export interface TicketDesignConfig {
   textColor: string;
   showLogo: boolean;
   showSingerPhoto: boolean;
-  showBarcode: boolean;
   showPrice: boolean;
 }
 
@@ -790,7 +789,7 @@ export function getDefaultTicketingConfig(): TicketingConfig {
       singerPhotoUrl: defaultArtistPhoto,
       singerPhotoFit: 'cover',
       singerPhotoPosX: 50,
-      singerPhotoPosY: 24,
+      singerPhotoPosY: 18,
       logoUrl: IMAGES.officialLogo,
       bgFrom: '#170d0b',
       bgTo: '#2c1310',
@@ -799,7 +798,6 @@ export function getDefaultTicketingConfig(): TicketingConfig {
       textColor: '#efe5ce',
       showLogo: true,
       showSingerPhoto: true,
-      showBarcode: true,
       showPrice: true,
     },
   };

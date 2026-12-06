@@ -149,7 +149,7 @@
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "displayName": { "type": "string", "maxLength": 120 },
         "photoUrl": { "type": "string", "maxLength": 500 },
-        "role": { "type": "string", "enum": ["super_admin", "admin", "editor"] },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "editor", "gate_scanner"] },
         "active": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" },
@@ -164,7 +164,7 @@
       "properties": {
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "displayName": { "type": "string", "maxLength": 120 },
-        "role": { "type": "string", "enum": ["super_admin", "admin", "editor"] },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "editor", "gate_scanner"] },
         "active": { "type": "boolean" },
         "invitedBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -182,7 +182,7 @@
         "details": { "type": "string", "maxLength": 500 },
         "actorUid": { "type": "string", "maxLength": 128 },
         "actorEmail": { "type": "string", "maxLength": 200 },
-        "actorRole": { "type": "string", "enum": ["super_admin", "admin", "editor"] },
+        "actorRole": { "type": "string", "enum": ["super_admin", "admin", "editor", "gate_scanner"] },
         "timestamp": { "type": "string", "format": "date-time" }
       },
       "required": ["action", "module", "targetTitle", "details", "actorUid", "actorEmail", "actorRole", "timestamp"]
