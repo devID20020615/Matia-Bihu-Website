@@ -400,7 +400,7 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
           >
             <div className="min-w-0">
               <p className="text-xs font-semibold leading-snug tracking-tight">
-                Matia Rongali Bihu
+                Matia Anchalik Rongali Bihu Sanmilani
               </p>
               <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                 Gate Scanner
