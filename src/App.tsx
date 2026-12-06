@@ -606,22 +606,24 @@ function AppRouter({
 
   if (activeCalendarYear) {
     return (
-      <SmoothScrollProvider enabled={false}>
-        <Suspense fallback={<RouteChunkFallback label={`Loading ${activeCalendarYear} Assamese Calendar…`} />}>
-          <AssameseCalendarPage
-            year={activeCalendarYear}
-            lang={lang}
-            onToggleLang={handleToggleLang}
-            theme={theme}
-            onToggleTheme={handleToggleTheme}
-            site={sanitizedSite}
-            customBlocksCount={publishedBlocks.length}
-            appearanceStyle={calendarAppearanceStyle}
-            onNavigate={navigateTo}
-            onOpenAdmin={() => navigateTo('/admin')}
-          />
-        </Suspense>
-      </SmoothScrollProvider>
+      <ErrorBoundary>
+        <SmoothScrollProvider enabled={false}>
+          <Suspense fallback={<RouteChunkFallback label={`Loading ${activeCalendarYear} Assamese Calendar…`} />}>
+            <AssameseCalendarPage
+              year={activeCalendarYear}
+              lang={lang}
+              onToggleLang={handleToggleLang}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+              site={sanitizedSite}
+              customBlocksCount={publishedBlocks.length}
+              appearanceStyle={calendarAppearanceStyle}
+              onNavigate={navigateTo}
+              onOpenAdmin={() => navigateTo('/admin')}
+            />
+          </Suspense>
+        </SmoothScrollProvider>
+      </ErrorBoundary>
     );
   }
 
