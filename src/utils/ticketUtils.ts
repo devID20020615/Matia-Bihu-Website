@@ -1,4 +1,3 @@
-import QRCode from 'qrcode';
 import {
   TicketAutomationConfig,
   TicketBookingRecord,
@@ -741,12 +740,14 @@ export async function renderTicketToCanvas(
     design.showSingerPhoto && design.singerPhotoUrl
       ? loadImageSafe(design.singerPhotoUrl)
       : Promise.resolve(null),
-    QRCode.toDataURL(qrPayload, {
-      width: 340,
-      margin: 2,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#111111', light: '#ffffff' },
-    }),
+    import('qrcode').then((mod) =>
+      mod.default.toDataURL(qrPayload, {
+        width: 340,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#111111', light: '#ffffff' },
+      })
+    ),
   ]);
   const qrImg = await loadImageSafe(qrDataUrl);
 

@@ -119,6 +119,43 @@ export function sanitizeSafeHref(rawUrl: string | undefined | null, fallback = '
   return fallback;
 }
 
+const OPTIMIZED_LOCAL_WEBP_ASSETS = new Set<string>([
+  '/logo.png',
+  '/src/assets/images/bihu_hero_stage_1796118594624.jpg',
+  '/src/assets/images/bihu_main_stage_crowd_1796118597181.jpg',
+  '/src/assets/images/bihu_husori_dhol_pepa_1796118595586.jpg',
+  '/src/assets/images/bihu_dancer_muga_kopou_1796118598776.jpg',
+  '/src/assets/images/bihu_singer_stage_night_1796118597422.jpg',
+  '/src/assets/images/bihu_community_backstage_1796118600186.jpg',
+  '/assets/aistudio/Img_1_46a5d068.jpg',
+  '/assets/aistudio/Img_2_10b075b8.jpg',
+  '/assets/aistudio/Img_3_84b8325c.jpg',
+  '/assets/aistudio/Img_4_bb7a05c9.png',
+  '/assets/aistudio/Img_5_bad4401c.jpg',
+  '/assets/aistudio/Img_6_1d7799e4.png',
+  '/assets/aistudio/Img_7_e8581efa.jpg',
+  '/assets/aistudio/Img_8_77f9fb09.jpg',
+  '/assets/aistudio/Img_9_4e039f09.jpg',
+  '/assets/aistudio/Img_10_6bdea4dd.jpg',
+  '/assets/aistudio/Img_11_670f009c.jpg',
+  '/assets/aistudio/Img_12_95b93342.jpg',
+  '/assets/aistudio/Img_13_724dc989.jpg',
+  '/assets/aistudio/Img_14_b5f00826.jpg',
+  '/assets/reels/C6ImeXdyb7_.jpg',
+  '/assets/reels/C6IwWMGy2uL.jpg',
+  '/assets/reels/C6JHLttJK3A.jpg',
+  '/assets/reels/Crp3M_-JZiJ.jpg',
+  '/assets/reels/DXg8cjTgZH6.jpg',
+]);
+
+export function upgradeLocalAssetToWebp(url: string): string {
+  if (!url) return url;
+  if (OPTIMIZED_LOCAL_WEBP_ASSETS.has(url)) {
+    return url.replace(/\.(png|jpe?g)$/i, '.webp');
+  }
+  return url;
+}
+
 /**
  * Validates image/video asset URLs, allowing http(s), relative paths, and safe raster data:image/ URLs while blocking executable schemes or SVG data URLs.
  */
@@ -140,7 +177,7 @@ export function sanitizeSafeMediaUrl(rawUrl: string | undefined | null, fallback
     /^https?:\/\//i.test(trimmed) ||
     /^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,/i.test(trimmed)
   ) {
-    return trimmed;
+    return upgradeLocalAssetToWebp(trimmed);
   }
   return fallback;
 }
@@ -148,7 +185,7 @@ export function sanitizeSafeMediaUrl(rawUrl: string | undefined | null, fallback
 export function sanitizePublicSiteForDisplay(site: SiteStateData): SiteStateData {
   return {
     ...site,
-    logoUrl: sanitizeSafeMediaUrl(site.logoUrl, '/logo.png') || '/logo.png',
+    logoUrl: sanitizeSafeMediaUrl(site.logoUrl, '/logo.webp') || '/logo.webp',
     hero: {
       ...site.hero,
       location: cleanLocalized(site.hero.location),

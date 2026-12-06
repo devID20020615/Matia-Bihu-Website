@@ -5,7 +5,6 @@ import {
   GoogleAuthProvider,
   setPersistence,
 } from 'firebase/auth';
-import { Database, getDatabase } from 'firebase/database';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -19,9 +18,9 @@ if (typeof window !== 'undefined') {
   }
 }
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+export const firebaseApp = initializeApp(firebaseConfig);
+export const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(firebaseApp);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -31,20 +30,14 @@ const configuredDatabaseUrl = String(
     ''
 ).trim();
 
-let rtdbInstance: Database | null = null;
-if (
+export const CONFIGURED_RTDB_URL =
   configuredDatabaseUrl &&
-  /^https:\/\/[a-z0-9-]+\.(?:firebasedatabase\.app|firebaseio\.com)\/?$/i.test(configuredDatabaseUrl)
-) {
-  try {
-    rtdbInstance = getDatabase(app, configuredDatabaseUrl);
-  } catch {
-    rtdbInstance = null;
-  }
-}
-
-export const rtdb: Database | null = rtdbInstance;
-export const HAS_REALTIME_DB = Boolean(rtdbInstance);
+  /^https:\/\/[a-z0-9-]+\.(?:firebasedatabase\.app|firebaseio\.com)\/?$/i.test(
+    configuredDatabaseUrl
+  )
+    ? configuredDatabaseUrl
+    : '';
+export const HAS_REALTIME_DB = Boolean(CONFIGURED_RTDB_URL);
 
 // Ensure admin sessions persist across page reloads & browser tabs
 if (typeof window !== 'undefined') {

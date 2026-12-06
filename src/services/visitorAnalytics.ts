@@ -15,6 +15,8 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  Database,
+  getDatabase,
   onDisconnect,
   onValue,
   ref as rtdbRef,
@@ -23,7 +25,7 @@ import {
   set as rtdbSet,
   update as rtdbUpdate,
 } from 'firebase/database';
-import { HAS_REALTIME_DB, db, rtdb } from '../firebase';
+import { CONFIGURED_RTDB_URL, HAS_REALTIME_DB, db, firebaseApp } from '../firebase';
 import {
   PageViewRecord,
   PresenceVisitor,
@@ -32,6 +34,15 @@ import {
   TrafficSummaryRecord,
   VisitorDeviceType,
 } from '../types/cms';
+
+let rtdb: Database | null = null;
+if (HAS_REALTIME_DB && CONFIGURED_RTDB_URL) {
+  try {
+    rtdb = getDatabase(firebaseApp, CONFIGURED_RTDB_URL);
+  } catch {
+    rtdb = null;
+  }
+}
 
 const SESSION_ID_KEY = 'marbs_visitor_sid_v1';
 const VIEW_LOGGED_KEY = 'marbs_view_logged_v1';

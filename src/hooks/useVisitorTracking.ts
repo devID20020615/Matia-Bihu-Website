@@ -1,11 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  LivePresenceSnapshot,
-  PresenceHandle,
-  registerVisitorPresence,
-  subscribeLiveVisitors,
-  trackSessionPageViewIfNeeded,
-} from '../services/visitorAnalytics';
+import type { LivePresenceSnapshot, PresenceHandle } from '../services/visitorAnalytics';
 
 const EMPTY_PRESENCE: LivePresenceSnapshot = {
   liveCount: 0,
@@ -17,9 +11,13 @@ const EMPTY_PRESENCE: LivePresenceSnapshot = {
 /**
  * Registers active visitor presence and logs a session-deduplicated page view
  * on public website routes (never called on /admin, /cms, /login, or preview).
+ * Deferred until after initial paint and dynamically imported so RTDB/analytics
+ * never block First Contentful Paint or Largest Contentful Paint.
  */
 export function useRegisterPublicVisitor(pagePath: string, enabled: boolean) {
   const handleRef = useRef<PresenceHandle | null>(null);
+  const latestPathRef = useRef(pagePath);
+  latestPathRef.current = pagePath;
 
   useEffect(() => {
     if (!enabled) {
@@ -30,13 +28,49 @@ export function useRegisterPublicVisitor(pagePath: string, enabled: boolean) {
       return;
     }
 
-    const handle = registerVisitorPresence(pagePath);
-    handleRef.current = handle;
-    void trackSessionPageViewIfNeeded(pagePath);
+    let cancelled = false;
+    let idleHandle: number | null = null;
+    let timeoutHandle: number | null = null;
+
+    const startTracking = () => {
+      if (cancelled) return;
+      void import('../services/visitorAnalytics')
+        .then(({ registerVisitorPresence, trackSessionPageViewIfNeeded }) => {
+          if (cancelled) return;
+          const activePath = latestPathRef.current;
+          const handle = registerVisitorPresence(activePath);
+          handleRef.current = handle;
+          void trackSessionPageViewIfNeeded(activePath);
+        })
+        .catch(() => {
+          // Ignore analytics chunk load errors
+        });
+    };
+
+    const win =
+      typeof window !== 'undefined'
+        ? (window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+            cancelIdleCallback?: (id: number) => void;
+          })
+        : null;
+
+    if (win && typeof win.requestIdleCallback === 'function') {
+      idleHandle = win.requestIdleCallback(startTracking, { timeout: 1800 });
+    } else {
+      timeoutHandle = globalThis.setTimeout(startTracking, 1200) as unknown as number;
+    }
 
     return () => {
-      handle.cleanup();
-      if (handleRef.current === handle) {
+      cancelled = true;
+      if (idleHandle !== null && win && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleHandle);
+      }
+      if (timeoutHandle !== null) {
+        globalThis.clearTimeout(timeoutHandle);
+      }
+      if (handleRef.current) {
+        handleRef.current.cleanup();
         handleRef.current = null;
       }
     };
@@ -61,12 +95,25 @@ export function useLiveVisitorPresence(enabled: boolean): LivePresenceSnapshot {
       return;
     }
 
-    const unsub = subscribeLiveVisitors((next) => {
-      setSnapshot(next);
-    });
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+
+    void import('../services/visitorAnalytics')
+      .then(({ subscribeLiveVisitors }) => {
+        if (cancelled) return;
+        unsub = subscribeLiveVisitors((next) => {
+          if (!cancelled) {
+            setSnapshot(next);
+          }
+        });
+      })
+      .catch(() => {
+        // Ignore analytics chunk load errors
+      });
 
     return () => {
-      unsub();
+      cancelled = true;
+      if (unsub) unsub();
     };
   }, [enabled]);
 

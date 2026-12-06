@@ -58,13 +58,13 @@ export interface StatItem {
  */
 
 export const IMAGES = {
-  officialLogo: '/logo.png',
-  heroStage: '/src/assets/images/bihu_hero_stage_1796118594624.jpg',
-  mainStageCrowd: '/src/assets/images/bihu_main_stage_crowd_1796118597181.jpg',
-  husoriDholPepa: '/src/assets/images/bihu_husori_dhol_pepa_1796118595586.jpg',
-  dancerMugaKopou: '/src/assets/images/bihu_dancer_muga_kopou_1796118598776.jpg',
-  singerStageNight: '/src/assets/images/bihu_singer_stage_night_1796118597422.jpg',
-  communityBackstage: '/src/assets/images/bihu_community_backstage_1796118600186.jpg',
+  officialLogo: '/logo.webp',
+  heroStage: '/src/assets/images/bihu_hero_stage_1796118594624.webp',
+  mainStageCrowd: '/src/assets/images/bihu_main_stage_crowd_1796118597181.webp',
+  husoriDholPepa: '/src/assets/images/bihu_husori_dhol_pepa_1796118595586.webp',
+  dancerMugaKopou: '/src/assets/images/bihu_dancer_muga_kopou_1796118598776.webp',
+  singerStageNight: '/src/assets/images/bihu_singer_stage_night_1796118597422.webp',
+  communityBackstage: '/src/assets/images/bihu_community_backstage_1796118600186.webp',
 } as const;
 
 export const DEFAULT_STORY_YOUTUBE_EMBED =

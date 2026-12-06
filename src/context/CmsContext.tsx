@@ -31,7 +31,6 @@ import {
   formatFirebaseAuthError,
   googleProvider,
   handleFirestoreError,
-  testConnection,
 } from '../firebase';
 import { sanitizeSafeHref, sanitizeSafeMediaUrl } from '../utils/locationSanitizer';
 import {
@@ -630,7 +629,58 @@ function logSnapshotError(error: unknown, op: OperationType, path: string) {
   }
 }
 
-export function CmsProvider({ children }: { children: React.ReactNode }) {
+const PUBLIC_CMS_CACHE_KEY = 'marbs_public_cms_cache_v1';
+
+interface CachedPublicSnapshot {
+  site?: SiteStateData | null;
+  artists?: CmsArtistRecord[] | null;
+  reels?: CmsReelRecord[] | null;
+  moments?: CmsMomentRecord[] | null;
+  committee?: CmsCommitteeRecord[] | null;
+  blocks?: CmsCustomBlockRecord[];
+  ticketTiers?: CmsTicketTierRecord[] | null;
+  cachedAt: number;
+}
+
+function readCachedPublicSnapshot(): CachedPublicSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PUBLIC_CMS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedPublicSnapshot;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedPublicSnapshot(partial: Partial<CachedPublicSnapshot>) {
+  if (typeof window === 'undefined') return;
+  try {
+    const prev = readCachedPublicSnapshot() || { cachedAt: 0 };
+    const next: CachedPublicSnapshot = {
+      ...prev,
+      ...partial,
+      cachedAt: Date.now(),
+    };
+    const serialized = JSON.stringify(next);
+    // Keep cache lean (< 2MB) so localStorage stays fast and never overflows quota
+    if (serialized.length < 2_000_000) {
+      window.localStorage.setItem(PUBLIC_CMS_CACHE_KEY, serialized);
+    }
+  } catch {
+    // Ignore storage quota / private-browsing errors
+  }
+}
+
+export function CmsProvider({
+  children,
+  isAdminRoute = false,
+}: {
+  children: React.ReactNode;
+  isAdminRoute?: boolean;
+}) {
   const defaultSite = useMemo(() => getDefaultSiteState(), []);
   const defaultArtists = useMemo(() => getDefaultArtists(), []);
   const defaultReels = useMemo(() => getDefaultReels(), []);
@@ -638,21 +688,37 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const defaultCommittee = useMemo(() => getDefaultCommittee(), []);
   const defaultTicketTiers = useMemo(() => getDefaultTicketTiers(), []);
 
+  const initialCache = useMemo(() => readCachedPublicSnapshot(), []);
+
   // Auth state
   const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(isAdminRoute);
   const [signingIn, setSigningIn] = useState(false);
   const [staffProfile, setStaffProfile] = useState<AdminUserRecord | null>(null);
 
-  // Public state
-  const [rawPublishedSite, setRawPublishedSite] = useState<SiteStateData | null>(null);
-  const [rawPublishedArtists, setRawPublishedArtists] = useState<CmsArtistRecord[] | null>(null);
-  const [rawPublishedReels, setRawPublishedReels] = useState<CmsReelRecord[] | null>(null);
-  const [rawPublishedMoments, setRawPublishedMoments] = useState<CmsMomentRecord[] | null>(null);
-  const [rawPublishedCommittee, setRawPublishedCommittee] = useState<CmsCommitteeRecord[] | null>(null);
-  const [rawPublishedBlocks, setRawPublishedBlocks] = useState<CmsCustomBlockRecord[]>([]);
-  const [rawPublishedTicketTiers, setRawPublishedTicketTiers] = useState<CmsTicketTierRecord[] | null>(null);
-  const [publicLoaded, setPublicLoaded] = useState(false);
+  // Public state — hydrates synchronously from localStorage cache (instant 0ms paint)
+  const [rawPublishedSite, setRawPublishedSite] = useState<SiteStateData | null>(() =>
+    initialCache?.site ? mergeSiteStateWithDefaults(initialCache.site) : null
+  );
+  const [rawPublishedArtists, setRawPublishedArtists] = useState<CmsArtistRecord[] | null>(
+    () => (Array.isArray(initialCache?.artists) ? initialCache.artists : null)
+  );
+  const [rawPublishedReels, setRawPublishedReels] = useState<CmsReelRecord[] | null>(
+    () => (Array.isArray(initialCache?.reels) ? initialCache.reels : null)
+  );
+  const [rawPublishedMoments, setRawPublishedMoments] = useState<CmsMomentRecord[] | null>(
+    () => (Array.isArray(initialCache?.moments) ? initialCache.moments : null)
+  );
+  const [rawPublishedCommittee, setRawPublishedCommittee] = useState<CmsCommitteeRecord[] | null>(
+    () => (Array.isArray(initialCache?.committee) ? initialCache.committee : null)
+  );
+  const [rawPublishedBlocks, setRawPublishedBlocks] = useState<CmsCustomBlockRecord[]>(
+    () => (Array.isArray(initialCache?.blocks) ? initialCache.blocks : [])
+  );
+  const [rawPublishedTicketTiers, setRawPublishedTicketTiers] = useState<
+    CmsTicketTierRecord[] | null
+  >(() => (Array.isArray(initialCache?.ticketTiers) ? initialCache.ticketTiers : null));
+  const [publicLoaded, setPublicLoaded] = useState(true);
   const [serverConfirmedEmpty, setServerConfirmedEmpty] = useState(false);
 
   // Admin state
@@ -678,15 +744,170 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const autoSeedTriggeredRef = useRef(false);
 
   useEffect(() => {
-    void testConnection();
-    // Handle redirect callback if signInWithRedirect fallback was triggered
+    if (!isAdminRoute) return;
+    // Handle redirect callback if signInWithRedirect fallback was triggered on admin routes
     void getRedirectResult(auth).catch(() => {
       // Handled via onAuthStateChanged or explicit signInWithGoogle call
     });
-  }, []);
+  }, [isAdminRoute]);
 
-  // Public Firestore listeners — wait for live site_state/published and core collections before marking publicLoaded
+  // Public content sync:
+  // - On public routes: instant cached paint followed by ONE lightweight parallel background fetch (zero persistent sockets)
+  // - On admin routes: full real-time onSnapshot listeners so live diffs & publish flows stay synchronized
   useEffect(() => {
+    if (!isAdminRoute) {
+      let cancelled = false;
+      let idleTimerId = 0;
+
+      const fetchPublicOnceInBackground = async () => {
+        try {
+          const [
+            siteRes,
+            artistsRes,
+            reelsRes,
+            momentsRes,
+            committeeRes,
+            blocksRes,
+            tiersRes,
+          ] = await Promise.allSettled([
+            getDoc(doc(db, 'site_state', 'published')),
+            getDocs(
+              query(
+                collection(db, 'cms_artists'),
+                where('status', '==', 'published'),
+                where('visible', '==', true),
+                limit(80)
+              )
+            ),
+            getDocs(
+              query(
+                collection(db, 'cms_reels'),
+                where('status', '==', 'published'),
+                where('visible', '==', true),
+                limit(40)
+              )
+            ),
+            getDocs(
+              query(
+                collection(db, 'cms_moments'),
+                where('status', '==', 'published'),
+                where('visible', '==', true),
+                limit(60)
+              )
+            ),
+            getDocs(
+              query(
+                collection(db, 'cms_committee'),
+                where('status', '==', 'published'),
+                where('visible', '==', true),
+                limit(80)
+              )
+            ),
+            getDocs(
+              query(
+                collection(db, 'cms_blocks'),
+                where('status', '==', 'published'),
+                where('visible', '==', true),
+                limit(40)
+              )
+            ),
+            getDocs(
+              query(
+                collection(db, 'cms_ticket_tiers'),
+                where('status', '==', 'published'),
+                where('visible', '==', true),
+                limit(30)
+              )
+            ),
+          ]);
+
+          if (cancelled) return;
+
+          const cachePatch: Partial<CachedPublicSnapshot> = {};
+
+          if (siteRes.status === 'fulfilled') {
+            if (siteRes.value.exists()) {
+              const merged = mergeSiteStateWithDefaults(
+                siteRes.value.data() as Partial<SiteStateData>
+              );
+              setRawPublishedSite(merged);
+              setServerConfirmedEmpty(false);
+              cachePatch.site = merged;
+            } else if (!siteRes.value.metadata.fromCache) {
+              setRawPublishedSite(null);
+              setServerConfirmedEmpty(true);
+            }
+          }
+
+          if (artistsRes.status === 'fulfilled') {
+            const list = artistsRes.value.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsArtistRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order);
+            setRawPublishedArtists(list);
+            cachePatch.artists = list;
+          }
+
+          if (reelsRes.status === 'fulfilled') {
+            const list = reelsRes.value.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsReelRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order);
+            setRawPublishedReels(list);
+            cachePatch.reels = list;
+          }
+
+          if (momentsRes.status === 'fulfilled') {
+            const list = momentsRes.value.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsMomentRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order);
+            setRawPublishedMoments(list);
+            cachePatch.moments = list;
+          }
+
+          if (committeeRes.status === 'fulfilled') {
+            const list = committeeRes.value.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCommitteeRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order);
+            setRawPublishedCommittee(list);
+            cachePatch.committee = list;
+          }
+
+          if (blocksRes.status === 'fulfilled') {
+            const list = blocksRes.value.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCustomBlockRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order);
+            setRawPublishedBlocks(list);
+            cachePatch.blocks = list;
+          }
+
+          if (tiersRes.status === 'fulfilled') {
+            const list = tiersRes.value.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsTicketTierRecord, 'id'>) }))
+              .sort((a, b) => a.order - b.order);
+            setRawPublishedTicketTiers(list);
+            cachePatch.ticketTiers = list;
+          }
+
+          if (Object.keys(cachePatch).length > 0) {
+            writeCachedPublicSnapshot(cachePatch);
+          }
+          setPublicLoaded(true);
+        } catch (err) {
+          logSnapshotError(err, OperationType.GET, 'public_background_refresh');
+          setPublicLoaded(true);
+        }
+      };
+
+      // Defer slightly past initial paint so hero rendering gets 100% priority
+      idleTimerId = window.setTimeout(() => {
+        void fetchPublicOnceInBackground();
+      }, 60);
+
+      return () => {
+        cancelled = true;
+        window.clearTimeout(idleTimerId);
+      };
+    }
+
     const unsubs: (() => void)[] = [];
     const resolvedKeys = new Set<string>();
     const requiredKeys = ['site', 'artists', 'reels', 'moments', 'committee'];
@@ -698,7 +919,6 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    // Fail-safe timeout so offline or restricted networks never hang on the loading screen
     const failSafeTimer = window.setTimeout(() => {
       setPublicLoaded(true);
     }, 3500);
@@ -708,8 +928,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         doc(db, 'site_state', 'published'),
         (snap) => {
           if (snap.exists()) {
-            setRawPublishedSite(mergeSiteStateWithDefaults(snap.data() as Partial<SiteStateData>));
+            const merged = mergeSiteStateWithDefaults(snap.data() as Partial<SiteStateData>);
+            setRawPublishedSite(merged);
             setServerConfirmedEmpty(false);
+            writeCachedPublicSnapshot({ site: merged });
             markResolved('site');
           } else {
             setRawPublishedSite(null);
@@ -731,11 +953,11 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         query(collection(db, 'cms_artists'), where('status', '==', 'published'), where('visible', '==', true)),
         (snap) => {
-          setRawPublishedArtists(
-            snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsArtistRecord, 'id'>) }))
-              .sort((a, b) => a.order - b.order)
-          );
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsArtistRecord, 'id'>) }))
+            .sort((a, b) => a.order - b.order);
+          setRawPublishedArtists(list);
+          writeCachedPublicSnapshot({ artists: list });
           markResolved('artists');
         },
         (err) => {
@@ -749,11 +971,11 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         query(collection(db, 'cms_reels'), where('status', '==', 'published'), where('visible', '==', true)),
         (snap) => {
-          setRawPublishedReels(
-            snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsReelRecord, 'id'>) }))
-              .sort((a, b) => a.order - b.order)
-          );
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsReelRecord, 'id'>) }))
+            .sort((a, b) => a.order - b.order);
+          setRawPublishedReels(list);
+          writeCachedPublicSnapshot({ reels: list });
           markResolved('reels');
         },
         (err) => {
@@ -767,11 +989,11 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         query(collection(db, 'cms_moments'), where('status', '==', 'published'), where('visible', '==', true)),
         (snap) => {
-          setRawPublishedMoments(
-            snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsMomentRecord, 'id'>) }))
-              .sort((a, b) => a.order - b.order)
-          );
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsMomentRecord, 'id'>) }))
+            .sort((a, b) => a.order - b.order);
+          setRawPublishedMoments(list);
+          writeCachedPublicSnapshot({ moments: list });
           markResolved('moments');
         },
         (err) => {
@@ -785,11 +1007,11 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         query(collection(db, 'cms_committee'), where('status', '==', 'published'), where('visible', '==', true)),
         (snap) => {
-          setRawPublishedCommittee(
-            snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCommitteeRecord, 'id'>) }))
-              .sort((a, b) => a.order - b.order)
-          );
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCommitteeRecord, 'id'>) }))
+            .sort((a, b) => a.order - b.order);
+          setRawPublishedCommittee(list);
+          writeCachedPublicSnapshot({ committee: list });
           markResolved('committee');
         },
         (err) => {
@@ -803,11 +1025,11 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         query(collection(db, 'cms_blocks'), where('status', '==', 'published'), where('visible', '==', true)),
         (snap) => {
-          setRawPublishedBlocks(
-            snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCustomBlockRecord, 'id'>) }))
-              .sort((a, b) => a.order - b.order)
-          );
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsCustomBlockRecord, 'id'>) }))
+            .sort((a, b) => a.order - b.order);
+          setRawPublishedBlocks(list);
+          writeCachedPublicSnapshot({ blocks: list });
           markResolved('blocks');
         },
         (err) => {
@@ -821,11 +1043,11 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         query(collection(db, 'cms_ticket_tiers'), where('status', '==', 'published'), where('visible', '==', true)),
         (snap) => {
-          setRawPublishedTicketTiers(
-            snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsTicketTierRecord, 'id'>) }))
-              .sort((a, b) => a.order - b.order)
-          );
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<CmsTicketTierRecord, 'id'>) }))
+            .sort((a, b) => a.order - b.order);
+          setRawPublishedTicketTiers(list);
+          writeCachedPublicSnapshot({ ticketTiers: list });
           markResolved('ticket_tiers');
         },
         (err) => {
@@ -839,11 +1061,15 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(failSafeTimer);
       unsubs.forEach((u) => u());
     };
-  }, []);
+  }, [isAdminRoute]);
 
-  // Auth listener & staff resolution
-  // Auth listener & staff resolution (instant for bootstrapped Super Admin & cached staff, with live role/active subscription)
+  // Auth listener & staff resolution (scoped strictly to admin routes so public visits stay zero-overhead)
   useEffect(() => {
+    if (!isAdminRoute) {
+      setAuthLoading(false);
+      return;
+    }
+    setAuthLoading(true);
     let staffUnsub: (() => void) | null = null;
 
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
@@ -1038,7 +1264,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       if (staffUnsub) staffUnsub();
       unsub();
     };
-  }, []);
+  }, [isAdminRoute]);
 
   const isOwnerEmail = Boolean(
     user?.emailVerified && user.email?.toLowerCase() === BOOTSTRAPPED_OWNER_EMAIL.toLowerCase()
@@ -1063,9 +1289,9 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const canPublish = staffRole === 'super_admin' || staffRole === 'admin';
   const canManageUsers = staffRole === 'super_admin';
 
-  // Admin-only listeners (strictly scoped: gate_scanner ONLY subscribes to ticket_bookings)
+  // Admin-only listeners (strictly scoped: only active on admin routes, and gate_scanner ONLY subscribes to ticket_bookings)
   useEffect(() => {
-    if (!isAuthorizedStaff) {
+    if (!isAdminRoute || !isAuthorizedStaff) {
       setRawDraftSite(null);
       setAllArtists([]);
       setAllReels([]);
@@ -1319,7 +1545,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     }
 
     return () => unsubs.forEach((u) => u());
-  }, [isAuthorizedStaff, isGateScannerOnly, isSuperAdmin, canPublish]);
+  }, [isAdminRoute, isAuthorizedStaff, isGateScannerOnly, isSuperAdmin, canPublish]);
 
   // Keep workingDraft aligned with publishedSite if draft doesn't exist yet
   useEffect(() => {

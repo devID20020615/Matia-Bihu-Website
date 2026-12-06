@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion, useScroll } from 'motion/react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { motion, useReducedMotion, useScroll } from 'motion/react';
 import { Language } from './data/festivalData';
 import { CmsProvider, useCms } from './context/CmsContext';
 import { SmoothScrollProvider } from './context/SmoothScrollContext';
@@ -10,16 +10,7 @@ import { Navbar } from './components/Navbar';
 import { HeroStage } from './components/HeroStage';
 import { StorySection } from './components/StorySection';
 import { ArtistsSection } from './components/ArtistsSection';
-import { MomentsSection } from './components/MomentsSection';
-import { TicketsSection } from './components/TicketsSection';
-import { CustomBlocksSection } from './components/CustomBlocksSection';
-import { CommitteeSection } from './components/CommitteeSection';
-import { FaqSection } from './components/FaqSection';
-import { FooterSection } from './components/FooterSection';
-import { UpiDonationModal } from './components/UpiDonationModal';
-import { PublicTicketPassPage } from './components/PublicTicketPassPage';
 import { PublicLiveVisitorBadge } from './components/PublicLiveVisitorPill';
-import { AdminShell } from './components/admin/AdminShell';
 import { useRegisterPublicVisitor } from './hooks/useVisitorTracking';
 import {
   sanitizePublicArtistsForDisplay,
@@ -36,6 +27,39 @@ import {
   SiteStateData,
   isSectionEffectivelyVisible,
 } from './types/cms';
+
+// Route-level & below-the-fold lazy bundles (keeps Admin CMS, QR scanner, pass renderer & heavy sections out of initial public JS)
+const AdminShell = lazy(() =>
+  import('./components/admin/AdminShell').then((m) => ({ default: m.AdminShell }))
+);
+const PublicTicketPassPage = lazy(() =>
+  import('./components/PublicTicketPassPage').then((m) => ({
+    default: m.PublicTicketPassPage,
+  }))
+);
+const UpiDonationModal = lazy(() =>
+  import('./components/UpiDonationModal').then((m) => ({ default: m.UpiDonationModal }))
+);
+const MomentsSection = lazy(() =>
+  import('./components/MomentsSection').then((m) => ({ default: m.MomentsSection }))
+);
+const TicketsSection = lazy(() =>
+  import('./components/TicketsSection').then((m) => ({ default: m.TicketsSection }))
+);
+const CustomBlocksSection = lazy(() =>
+  import('./components/CustomBlocksSection').then((m) => ({
+    default: m.CustomBlocksSection,
+  }))
+);
+const CommitteeSection = lazy(() =>
+  import('./components/CommitteeSection').then((m) => ({ default: m.CommitteeSection }))
+);
+const FaqSection = lazy(() =>
+  import('./components/FaqSection').then((m) => ({ default: m.FaqSection }))
+);
+const FooterSection = lazy(() =>
+  import('./components/FooterSection').then((m) => ({ default: m.FooterSection }))
+);
 
 interface PublicSiteViewProps {
   site: SiteStateData;
@@ -58,7 +82,7 @@ function buildAppearanceVars(site: SiteStateData, theme: 'light' | 'dark'): Reac
     displayFont = "Georgia, 'Noto Serif Bengali', serif";
     sansFont = "system-ui, -apple-system, 'Noto Sans Bengali', sans-serif";
   } else if (site.appearance.fontPreset === 'modern') {
-    displayFont = "'Plus Jakarta Sans', 'Noto Sans Bengali', system-ui, sans-serif";
+    displayFont = "'Plus Jakarta Sans', 'Hanken Grotesk', 'Noto Sans Bengali', system-ui, sans-serif";
     sansFont = "'Hanken Grotesk', 'Noto Sans Bengali', system-ui, sans-serif";
   }
 
@@ -74,55 +98,18 @@ function buildAppearanceVars(site: SiteStateData, theme: 'light' | 'dark'): Reac
   } as React.CSSProperties;
 }
 
-function BrandedLoadingScreen() {
+function RouteChunkFallback({ label = 'Loading…' }: { label?: string }) {
   return (
-    <motion.div
-      key="marbs-branded-loader"
-      initial={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-      className="fixed inset-0 z-[100] bg-[#110807] text-[#efe5ce] flex flex-col items-center justify-center px-6 select-none"
-      role="status"
-      aria-live="polite"
-      aria-label="Loading Matia Anchalik Rongali Bihu Sanmilani"
-    >
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(circle clamp(180px, 32vw, 420px) at 50% 46%, rgba(211, 163, 71, 0.16) 0%, rgba(138, 21, 30, 0.08) 45%, transparent 75%)',
-        }}
+    <div className="min-h-[100svh] flex flex-col items-center justify-center bg-[#110807] text-[#efe5ce] px-6">
+      <img
+        src="/logo.webp"
+        alt="Matia Anchalik Rongali Bihu Sanmilani"
+        width={48}
+        height={48}
+        className="w-12 h-12 object-contain mb-3 opacity-90"
       />
-
-      <div className="relative z-10 flex flex-col items-center text-center max-w-md">
-        <img
-          src="/logo.png"
-          alt="Matia Anchalik Rongali Bihu Sanmilani Official Crest"
-          className="w-16 h-16 sm:w-20 sm:h-20 object-contain mb-5 drop-shadow-[0_0_16px_rgba(211,163,71,0.38)]"
-        />
-
-        <p
-          className="text-[#d3a347] text-2xl sm:text-3xl leading-snug font-semibold tracking-wide"
-          style={{ fontFamily: '"Noto Serif Bengali", "Cormorant Garamond", serif' }}
-        >
-          মাটিয়া আঞ্চলিক ৰঙালী বিহু সন্মিলনী
-        </p>
-
-        <p className="font-kicker text-[#efe5ce]/75 mt-2 tracking-[0.22em]">
-          MATIA, GOALPARA, ASSAM
-        </p>
-
-        {/* Muga Gold Woven Loading Progress Bar */}
-        <div className="mt-7 w-44 h-[2px] bg-[#efe5ce]/15 overflow-hidden relative">
-          <motion.div
-            className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-[#d3a347] to-transparent"
-            animate={{ x: ['-100%', '200%'] }}
-            transition={{ duration: 1.15, repeat: Infinity, ease: 'easeInOut' }}
-          />
-        </div>
-      </div>
-    </motion.div>
+      <p className="font-mono text-xs tracking-widest uppercase text-[#d3a347]">{label}</p>
+    </div>
   );
 }
 
@@ -246,145 +233,150 @@ function PublicSiteView({
           isPreview={isPreview}
         />
 
-      <main className={`flex-1 ${!showHero && !isPreview ? 'pt-[60px]' : ''}`}>
-        {sortedSections.map((sec) => {
-          // Footer section still renders its minimal copyright + Admin colophon bar when Contact hero is disabled
-          if (sec.key === 'footer') {
-            const showContactHero = isSectionEffectivelyVisible(site, 'footer', visibilityOpts);
-            return (
-              <React.Fragment key={sec.id}>
-                {showContactHero && features.showGamosaDividers && <GamosaWeaveDivider />}
-                <FooterSection
-                  lang={lang}
-                  theme={theme}
-                  onToggleTheme={handleToggleTheme}
-                  onOpenDonate={() => setDonateOpen(true)}
-                  onOpenAdmin={onOpenAdmin}
-                  site={site}
-                  showContactHero={showContactHero}
-                />
-              </React.Fragment>
-            );
-          }
-
-          if (!isSectionEffectivelyVisible(site, sec.key, visibilityOpts)) {
-            return null;
-          }
-
-          switch (sec.key) {
-            case 'hero':
+        <main className={`flex-1 ${!showHero && !isPreview ? 'pt-[60px]' : ''}`}>
+          {sortedSections.map((sec) => {
+            if (sec.key === 'footer') {
+              const showContactHero = isSectionEffectivelyVisible(site, 'footer', visibilityOpts);
               return (
                 <React.Fragment key={sec.id}>
-                  <HeroStage lang={lang} site={site} artists={artists} />
-                  {features.showGamosaDividers && <GamosaWeaveDivider />}
+                  {showContactHero && features.showGamosaDividers && <GamosaWeaveDivider />}
+                  <Suspense fallback={<div className="min-h-[260px] bg-[#110807]" />}>
+                    <FooterSection
+                      lang={lang}
+                      theme={theme}
+                      onToggleTheme={handleToggleTheme}
+                      onOpenDonate={() => setDonateOpen(true)}
+                      onOpenAdmin={onOpenAdmin}
+                      site={site}
+                      showContactHero={showContactHero}
+                    />
+                  </Suspense>
                 </React.Fragment>
               );
-            case 'story': {
-              chapterCounter += 1;
-              const num = formatChapterNum(chapterCounter);
-              return <StorySection key={sec.id} lang={lang} site={site} chapterNum={num} />;
             }
-            case 'artists': {
-              chapterCounter += 1;
-              const num = formatChapterNum(chapterCounter);
-              return (
-                <ArtistsSection
-                  key={sec.id}
-                  lang={lang}
-                  site={site}
-                  artists={artists}
-                  chapterNum={num}
-                />
-              );
-            }
-            case 'reels':
-            case 'moments': {
-              if (renderedMomentsBlock) return null;
-              if (!showReels && !showMoments) return null;
-              renderedMomentsBlock = true;
-              chapterCounter += 1;
-              const num = formatChapterNum(chapterCounter);
-              return (
-                <MomentsSection
-                  key={sec.id}
-                  lang={lang}
-                  site={site}
-                  moments={moments}
-                  reels={reels}
-                  showReels={showReels}
-                  showMoments={showMoments}
-                  chapterNum={num}
-                />
-              );
-            }
-            case 'tickets': {
-              chapterCounter += 1;
-              const num = formatChapterNum(chapterCounter);
-              return (
-                <TicketsSection
-                  key={sec.id}
-                  lang={lang}
-                  site={site}
-                  tiers={ticketTiers}
-                  chapterNum={num}
-                  isPreview={isPreview}
-                />
-              );
-            }
-            case 'custom_blocks':
-              return (
-                <CustomBlocksSection key={sec.id} lang={lang} blocks={blocks} />
-              );
-            case 'committee': {
-              chapterCounter += 1;
-              const num = formatChapterNum(chapterCounter);
-              return (
-                <CommitteeSection
-                  key={sec.id}
-                  lang={lang}
-                  site={site}
-                  committee={committee}
-                  chapterNum={num}
-                />
-              );
-            }
-            case 'faq': {
-              chapterCounter += 1;
-              const num = formatChapterNum(chapterCounter);
-              return (
-                <FaqSection
-                  key={sec.id}
-                  lang={lang}
-                  site={site}
-                  chapterNum={num}
-                />
-              );
-            }
-            default:
+
+            if (!isSectionEffectivelyVisible(site, sec.key, visibilityOpts)) {
               return null;
-          }
-        })}
-      </main>
+            }
 
-      {features.enableUpiDonations && (
-        <UpiDonationModal
-          open={donateOpen}
-          onClose={() => setDonateOpen(false)}
+            switch (sec.key) {
+              case 'hero':
+                return (
+                  <React.Fragment key={sec.id}>
+                    <HeroStage lang={lang} site={site} artists={artists} />
+                    {features.showGamosaDividers && <GamosaWeaveDivider />}
+                  </React.Fragment>
+                );
+              case 'story': {
+                chapterCounter += 1;
+                const num = formatChapterNum(chapterCounter);
+                return <StorySection key={sec.id} lang={lang} site={site} chapterNum={num} />;
+              }
+              case 'artists': {
+                chapterCounter += 1;
+                const num = formatChapterNum(chapterCounter);
+                return (
+                  <ArtistsSection
+                    key={sec.id}
+                    lang={lang}
+                    site={site}
+                    artists={artists}
+                    chapterNum={num}
+                  />
+                );
+              }
+              case 'reels':
+              case 'moments': {
+                if (renderedMomentsBlock) return null;
+                if (!showReels && !showMoments) return null;
+                renderedMomentsBlock = true;
+                chapterCounter += 1;
+                const num = formatChapterNum(chapterCounter);
+                return (
+                  <Suspense key={sec.id} fallback={<div className="min-h-[420px]" />}>
+                    <MomentsSection
+                      lang={lang}
+                      site={site}
+                      moments={moments}
+                      reels={reels}
+                      showReels={showReels}
+                      showMoments={showMoments}
+                      chapterNum={num}
+                    />
+                  </Suspense>
+                );
+              }
+              case 'tickets': {
+                chapterCounter += 1;
+                const num = formatChapterNum(chapterCounter);
+                return (
+                  <Suspense key={sec.id} fallback={<div className="min-h-[380px]" />}>
+                    <TicketsSection
+                      lang={lang}
+                      site={site}
+                      tiers={ticketTiers}
+                      chapterNum={num}
+                      isPreview={isPreview}
+                    />
+                  </Suspense>
+                );
+              }
+              case 'custom_blocks':
+                return (
+                  <Suspense key={sec.id} fallback={<div className="min-h-[160px]" />}>
+                    <CustomBlocksSection lang={lang} blocks={blocks} />
+                  </Suspense>
+                );
+              case 'committee': {
+                chapterCounter += 1;
+                const num = formatChapterNum(chapterCounter);
+                return (
+                  <Suspense key={sec.id} fallback={<div className="min-h-[320px]" />}>
+                    <CommitteeSection
+                      lang={lang}
+                      site={site}
+                      committee={committee}
+                      chapterNum={num}
+                    />
+                  </Suspense>
+                );
+              }
+              case 'faq': {
+                chapterCounter += 1;
+                const num = formatChapterNum(chapterCounter);
+                return (
+                  <Suspense key={sec.id} fallback={<div className="min-h-[260px]" />}>
+                    <FaqSection lang={lang} site={site} chapterNum={num} />
+                  </Suspense>
+                );
+              }
+              default:
+                return null;
+            }
+          })}
+        </main>
+
+        {features.enableUpiDonations && donateOpen && (
+          <Suspense fallback={null}>
+            <UpiDonationModal
+              open={donateOpen}
+              onClose={() => setDonateOpen(false)}
+              lang={lang}
+              donation={site.donation}
+            />
+          </Suspense>
+        )}
+
+        <PromoPopupModal
           lang={lang}
-          donation={site.donation}
+          config={site.promoPopup}
+          forcePreview={isPreview}
         />
-      )}
 
-      <PromoPopupModal
-        lang={lang}
-        config={site.promoPopup}
-        forcePreview={isPreview}
-      />
-
-      <PublicLiveVisitorBadge
-        lang={lang}
-        enabled={Boolean(features.showLiveVisitorBadge && !isPreview)}
-      />
+        <PublicLiveVisitorBadge
+          lang={lang}
+          enabled={Boolean(features.showLiveVisitorBadge && !isPreview)}
+        />
       </div>
     </SmoothScrollProvider>
   );
@@ -415,7 +407,8 @@ function isAdminOrAuthRoute(loc: Pick<Location, 'pathname' | 'search' | 'hash'>)
   );
   if (matchesHash) return true;
 
-  const searchStr = loc.search || (normalizedHash.includes('?') ? normalizedHash.slice(normalizedHash.indexOf('?')) : '');
+  const searchStr =
+    loc.search || (normalizedHash.includes('?') ? normalizedHash.slice(normalizedHash.indexOf('?')) : '');
   if (searchStr) {
     const params = new URLSearchParams(searchStr);
     const mode = (params.get('mode') || '').toLowerCase();
@@ -448,7 +441,13 @@ function extractTicketIdFromLocation(loc: Pick<Location, 'pathname' | 'hash'>): 
   return null;
 }
 
-function AppRouter() {
+interface AppRouterProps {
+  isAdminRoute: boolean;
+  activeTicketId: string | null;
+  navigateTo: (path: string) => void;
+}
+
+function AppRouter({ isAdminRoute, activeTicketId, navigateTo }: AppRouterProps) {
   const {
     publishedSite,
     publishedArtists,
@@ -457,7 +456,6 @@ function AppRouter() {
     publishedCommittee,
     publishedBlocks,
     publishedTicketTiers,
-    publicLoaded,
     workingDraft,
     allArtists,
     allReels,
@@ -467,14 +465,6 @@ function AppRouter() {
     allTicketTiers,
   } = useCms();
 
-  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? isAdminOrAuthRoute(window.location) : false
-  );
-  const [activeTicketId, setActiveTicketId] = useState<string | null>(() =>
-    typeof window !== 'undefined' ? extractTicketIdFromLocation(window.location) : null
-  );
-  const [heroPhotoReady, setHeroPhotoReady] = useState(false);
-
   const currentPublicPath = activeTicketId
     ? `/ticket/${activeTicketId}`
     : typeof window !== 'undefined'
@@ -482,6 +472,69 @@ function AppRouter() {
       : '/';
 
   useRegisterPublicVisitor(currentPublicPath, !isAdminRoute);
+
+  if (activeTicketId) {
+    return (
+      <Suspense fallback={<RouteChunkFallback label="Loading E-Ticket Pass…" />}>
+        <PublicTicketPassPage
+          ticketId={activeTicketId}
+          site={publishedSite}
+          onBackToSite={() => navigateTo('/')}
+        />
+      </Suspense>
+    );
+  }
+
+  if (isAdminRoute) {
+    const previewArtists = allArtists.filter((a) => a.status !== 'archived' && a.visible);
+    const previewReels = allReels.filter((r) => r.status !== 'archived' && r.visible);
+    const previewMoments = allMoments.filter((m) => m.status !== 'archived' && m.visible);
+    const previewCommittee = allCommittee.filter((c) => c.status !== 'archived' && c.visible);
+    const previewBlocks = allBlocks.filter((b) => b.status !== 'archived' && b.visible);
+    const previewTicketTiers = allTicketTiers.filter((t) => t.status !== 'archived' && t.visible);
+
+    return (
+      <Suspense fallback={<RouteChunkFallback label="Opening Sanmilani CMS…" />}>
+        <AdminShell
+          onExitToPublic={() => navigateTo('/')}
+          renderDraftPreview={() => (
+            <PublicSiteView
+              site={workingDraft}
+              artists={previewArtists.length > 0 ? previewArtists : publishedArtists}
+              reels={previewReels.length > 0 ? previewReels : publishedReels}
+              moments={previewMoments.length > 0 ? previewMoments : publishedMoments}
+              committee={previewCommittee.length > 0 ? previewCommittee : publishedCommittee}
+              blocks={previewBlocks}
+              ticketTiers={previewTicketTiers.length > 0 ? previewTicketTiers : publishedTicketTiers}
+              isPreview
+            />
+          )}
+        />
+      </Suspense>
+    );
+  }
+
+  return (
+    <PublicSiteView
+      site={publishedSite}
+      artists={publishedArtists}
+      reels={publishedReels}
+      moments={publishedMoments}
+      committee={publishedCommittee}
+      blocks={publishedBlocks}
+      ticketTiers={publishedTicketTiers}
+      onOpenAdmin={() => navigateTo('/admin')}
+    />
+  );
+}
+
+export default function App() {
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? isAdminOrAuthRoute(window.location) : false
+  );
+  const [activeTicketId, setActiveTicketId] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? extractTicketIdFromLocation(window.location) : null
+  );
 
   useEffect(() => {
     const syncRoute = () => {
@@ -496,41 +549,6 @@ function AppRouter() {
     };
   }, []);
 
-  // Once live Firestore CMS data has loaded, preload the resolved hero image before dismissing the branded loading screen
-  useEffect(() => {
-    if (!publicLoaded) return;
-
-    const heroUrl = publishedSite.hero.backgroundImage;
-    if (!heroUrl) {
-      setHeroPhotoReady(true);
-      return;
-    }
-
-    let settled = false;
-    const finish = () => {
-      if (!settled) {
-        settled = true;
-        setHeroPhotoReady(true);
-      }
-    };
-
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = finish;
-    img.onerror = finish;
-    img.src = heroUrl;
-
-    if (img.complete) {
-      finish();
-      return;
-    }
-
-    const timer = window.setTimeout(finish, 1800);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [publicLoaded, publishedSite.hero.backgroundImage]);
-
   const navigateTo = (path: string) => {
     const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (currentFull !== path) {
@@ -541,73 +559,14 @@ function AppRouter() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
-  if (activeTicketId) {
-    return (
-      <PublicTicketPassPage
-        ticketId={activeTicketId}
-        site={publishedSite}
-        onBackToSite={() => navigateTo('/')}
-      />
-    );
-  }
-
-  if (isAdminRoute) {
-    // Draft preview shows all non-archived visible items + live workingDraft
-    const previewArtists = allArtists.filter((a) => a.status !== 'archived' && a.visible);
-    const previewReels = allReels.filter((r) => r.status !== 'archived' && r.visible);
-    const previewMoments = allMoments.filter((m) => m.status !== 'archived' && m.visible);
-    const previewCommittee = allCommittee.filter((c) => c.status !== 'archived' && c.visible);
-    const previewBlocks = allBlocks.filter((b) => b.status !== 'archived' && b.visible);
-    const previewTicketTiers = allTicketTiers.filter((t) => t.status !== 'archived' && t.visible);
-
-    return (
-      <AdminShell
-        onExitToPublic={() => navigateTo('/')}
-        renderDraftPreview={() => (
-          <PublicSiteView
-            site={workingDraft}
-            artists={previewArtists.length > 0 ? previewArtists : publishedArtists}
-            reels={previewReels.length > 0 ? previewReels : publishedReels}
-            moments={previewMoments.length > 0 ? previewMoments : publishedMoments}
-            committee={previewCommittee.length > 0 ? previewCommittee : publishedCommittee}
-            blocks={previewBlocks}
-            ticketTiers={previewTicketTiers.length > 0 ? previewTicketTiers : publishedTicketTiers}
-            isPreview
-          />
-        )}
-      />
-    );
-  }
-
-  const isPublicReady = publicLoaded && heroPhotoReady;
-
-  return (
-    <>
-      <AnimatePresence mode="wait">
-        {!isPublicReady && <BrandedLoadingScreen />}
-      </AnimatePresence>
-
-      {isPublicReady && (
-        <PublicSiteView
-          site={publishedSite}
-          artists={publishedArtists}
-          reels={publishedReels}
-          moments={publishedMoments}
-          committee={publishedCommittee}
-          blocks={publishedBlocks}
-          ticketTiers={publishedTicketTiers}
-          onOpenAdmin={() => navigateTo('/admin')}
-        />
-      )}
-    </>
-  );
-}
-
-export default function App() {
   return (
     <ErrorBoundary>
-      <CmsProvider>
-        <AppRouter />
+      <CmsProvider isAdminRoute={isAdminRoute}>
+        <AppRouter
+          isAdminRoute={isAdminRoute}
+          activeTicketId={activeTicketId}
+          navigateTo={navigateTo}
+        />
       </CmsProvider>
     </ErrorBoundary>
   );

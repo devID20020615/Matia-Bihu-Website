@@ -53,7 +53,7 @@ function resolveReelMedia(reel: CmsReelRecord): {
     : '';
 
   const videoSrc = customVideo || (hasBundled ? `/assets/reels/${sc}.mp4` : '');
-  const posterSrc = hasBundled ? `/assets/reels/${sc}.jpg` : '';
+  const posterSrc = hasBundled ? `/assets/reels/${sc}.webp` : '';
   const embedUrl = !videoSrc && sc ? `https://www.instagram.com/p/${sc}/embed/` : '';
 
   return { videoSrc, posterSrc, embedUrl };

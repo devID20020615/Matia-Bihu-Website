@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -29,19 +29,54 @@ import {
 import { useCms } from '../../context/CmsContext';
 import { FIREBASE_PROJECT_INFO, formatFirebaseAuthError } from '../../firebase';
 import { useLiveVisitorPresence } from '../../hooks/useVisitorTracking';
-import { ActivityLogsTab } from './ActivityLogsTab';
-import { ContentTab } from './ContentTab';
-import { GateScannerTab } from './GateScannerTab';
-import { LayoutTab } from './LayoutTab';
-import { MediaLibraryTab } from './MediaLibraryTab';
-import { OverviewTab } from './OverviewTab';
-import { RevisionsPanel } from './RevisionsPanel';
-import { SettingsTab } from './SettingsTab';
-import { SocialTab } from './SocialTab';
-import { TicketBookingsTab } from './TicketBookingsTab';
-import { TicketsDesignerTab } from './TicketsDesignerTab';
-import { UsersTab } from './UsersTab';
-import { VisitorAnalyticsTab } from './VisitorAnalyticsTab';
+
+const ActivityLogsTab = lazy(() =>
+  import('./ActivityLogsTab').then((m) => ({ default: m.ActivityLogsTab }))
+);
+const ContentTab = lazy(() =>
+  import('./ContentTab').then((m) => ({ default: m.ContentTab }))
+);
+const GateScannerTab = lazy(() =>
+  import('./GateScannerTab').then((m) => ({ default: m.GateScannerTab }))
+);
+const LayoutTab = lazy(() =>
+  import('./LayoutTab').then((m) => ({ default: m.LayoutTab }))
+);
+const MediaLibraryTab = lazy(() =>
+  import('./MediaLibraryTab').then((m) => ({ default: m.MediaLibraryTab }))
+);
+const OverviewTab = lazy(() =>
+  import('./OverviewTab').then((m) => ({ default: m.OverviewTab }))
+);
+const RevisionsPanel = lazy(() =>
+  import('./RevisionsPanel').then((m) => ({ default: m.RevisionsPanel }))
+);
+const SettingsTab = lazy(() =>
+  import('./SettingsTab').then((m) => ({ default: m.SettingsTab }))
+);
+const SocialTab = lazy(() =>
+  import('./SocialTab').then((m) => ({ default: m.SocialTab }))
+);
+const TicketBookingsTab = lazy(() =>
+  import('./TicketBookingsTab').then((m) => ({ default: m.TicketBookingsTab }))
+);
+const TicketsDesignerTab = lazy(() =>
+  import('./TicketsDesignerTab').then((m) => ({ default: m.TicketsDesignerTab }))
+);
+const UsersTab = lazy(() =>
+  import('./UsersTab').then((m) => ({ default: m.UsersTab }))
+);
+const VisitorAnalyticsTab = lazy(() =>
+  import('./VisitorAnalyticsTab').then((m) => ({ default: m.VisitorAnalyticsTab }))
+);
+
+function AdminTabFallback() {
+  return (
+    <div className="flex min-h-[280px] items-center justify-center">
+      <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--adm-border)] border-t-[var(--adm-ink)]" />
+    </div>
+  );
+}
 
 interface AdminShellProps {
   onExitToPublic: () => void;
@@ -492,7 +527,9 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
           </header>
 
           <main className="mx-auto w-full max-w-6xl flex-1 p-4 lg:p-8">
-            <GateScannerTab onToast={showToast} />
+            <Suspense fallback={<AdminTabFallback />}>
+              <GateScannerTab onToast={showToast} />
+            </Suspense>
           </main>
         </div>
 
@@ -781,39 +818,41 @@ export function AdminShell({ onExitToPublic, renderDraftPreview }: AdminShellPro
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 p-4 lg:p-8">
-          {isGateScannerOnly ? (
-            <GateScannerTab onToast={showToast} />
-          ) : (
-            <>
-              {safeActiveTab === 'overview' && (
-                <OverviewTab
-                  onNavigateTab={(t) => setActiveTab(t as AdminTabId)}
-                  onOpenPreview={() => setPreviewOpen(true)}
-                  onRequestPublish={() => {
-                    setPublishError(null);
-                    setPublishDialogOpen(true);
-                  }}
-                  onToast={showToast}
-                />
-              )}
-              {safeActiveTab === 'analytics' && (
-                <VisitorAnalyticsTab livePresence={livePresence} onToast={showToast} />
-              )}
-              {safeActiveTab === 'content' && <ContentTab onToast={showToast} />}
-              {safeActiveTab === 'tickets_designer' && <TicketsDesignerTab onToast={showToast} />}
-              {safeActiveTab === 'ticket_bookings' && <TicketBookingsTab onToast={showToast} />}
-              {safeActiveTab === 'gate_scanner' && <GateScannerTab onToast={showToast} />}
-              {safeActiveTab === 'media' && <MediaLibraryTab onToast={showToast} />}
-              {safeActiveTab === 'social' && <SocialTab onToast={showToast} />}
-              {safeActiveTab === 'layout' && <LayoutTab onToast={showToast} />}
-              {safeActiveTab === 'settings' && <SettingsTab onToast={showToast} />}
-              {safeActiveTab === 'users' && canPublish && <UsersTab onToast={showToast} />}
-              {safeActiveTab === 'revisions' && canPublish && !isSuperAdmin && (
-                <RevisionsPanel onToast={showToast} standalone />
-              )}
-              {safeActiveTab === 'logs' && isSuperAdmin && <ActivityLogsTab onToast={showToast} />}
-            </>
-          )}
+          <Suspense fallback={<AdminTabFallback />}>
+            {isGateScannerOnly ? (
+              <GateScannerTab onToast={showToast} />
+            ) : (
+              <>
+                {safeActiveTab === 'overview' && (
+                  <OverviewTab
+                    onNavigateTab={(t) => setActiveTab(t as AdminTabId)}
+                    onOpenPreview={() => setPreviewOpen(true)}
+                    onRequestPublish={() => {
+                      setPublishError(null);
+                      setPublishDialogOpen(true);
+                    }}
+                    onToast={showToast}
+                  />
+                )}
+                {safeActiveTab === 'analytics' && (
+                  <VisitorAnalyticsTab livePresence={livePresence} onToast={showToast} />
+                )}
+                {safeActiveTab === 'content' && <ContentTab onToast={showToast} />}
+                {safeActiveTab === 'tickets_designer' && <TicketsDesignerTab onToast={showToast} />}
+                {safeActiveTab === 'ticket_bookings' && <TicketBookingsTab onToast={showToast} />}
+                {safeActiveTab === 'gate_scanner' && <GateScannerTab onToast={showToast} />}
+                {safeActiveTab === 'media' && <MediaLibraryTab onToast={showToast} />}
+                {safeActiveTab === 'social' && <SocialTab onToast={showToast} />}
+                {safeActiveTab === 'layout' && <LayoutTab onToast={showToast} />}
+                {safeActiveTab === 'settings' && <SettingsTab onToast={showToast} />}
+                {safeActiveTab === 'users' && canPublish && <UsersTab onToast={showToast} />}
+                {safeActiveTab === 'revisions' && canPublish && !isSuperAdmin && (
+                  <RevisionsPanel onToast={showToast} standalone />
+                )}
+                {safeActiveTab === 'logs' && isSuperAdmin && <ActivityLogsTab onToast={showToast} />}
+              </>
+            )}
+          </Suspense>
         </main>
       </div>
 
