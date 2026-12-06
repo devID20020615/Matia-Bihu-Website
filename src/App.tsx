@@ -28,6 +28,8 @@ import {
   isSectionEffectivelyVisible,
 } from './types/cms';
 
+import type { CalendarYear } from './data/assameseCalendarData';
+
 // Route-level & below-the-fold lazy bundles (keeps Admin CMS, QR scanner, pass renderer & heavy sections out of initial public JS)
 const AdminShell = lazy(() =>
   import('./components/admin/AdminShell').then((m) => ({ default: m.AdminShell }))
@@ -35,6 +37,11 @@ const AdminShell = lazy(() =>
 const PublicTicketPassPage = lazy(() =>
   import('./components/PublicTicketPassPage').then((m) => ({
     default: m.PublicTicketPassPage,
+  }))
+);
+const AssameseCalendarPage = lazy(() =>
+  import('./components/AssameseCalendarPage').then((m) => ({
+    default: m.AssameseCalendarPage,
   }))
 );
 const UpiDonationModal = lazy(() =>
@@ -70,6 +77,11 @@ interface PublicSiteViewProps {
   blocks: CmsCustomBlockRecord[];
   ticketTiers: CmsTicketTierRecord[];
   onOpenAdmin?: () => void;
+  onNavigate?: (path: string) => void;
+  lang?: Language;
+  onToggleLang?: () => void;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
   isPreview?: boolean;
   heroImageReady?: boolean;
 }
@@ -123,18 +135,25 @@ function PublicSiteView({
   blocks,
   ticketTiers,
   onOpenAdmin,
+  onNavigate,
+  lang: controlledLang,
+  onToggleLang: controlledToggleLang,
+  theme: controlledTheme,
+  onToggleTheme: controlledToggleTheme,
   isPreview = false,
   heroImageReady = true,
 }: PublicSiteViewProps) {
   const site = useMemo(() => sanitizePublicSiteForDisplay(rawSite), [rawSite]);
   const artists = useMemo(() => sanitizePublicArtistsForDisplay(rawArtists), [rawArtists]);
   const moments = useMemo(() => sanitizePublicMomentsForDisplay(rawMoments), [rawMoments]);
-  const [lang, setLang] = useState<Language>('en');
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+  const [localLang, setLocalLang] = useState<Language>('en');
+  const [localTheme, setLocalTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window === 'undefined') return site.appearance.defaultTheme || 'light';
     const saved = window.localStorage.getItem('marbs-theme');
     return saved === 'dark' ? 'dark' : 'light';
   });
+  const lang = controlledLang ?? localLang;
+  const theme = controlledTheme ?? localTheme;
   const [donateOpen, setDonateOpen] = useState(false);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
 
@@ -146,21 +165,21 @@ function PublicSiteView({
   }, [site.announcementBar.enabled, site.announcementBar.text.en, site.announcementBar.text.as]);
 
   useEffect(() => {
-    if (!isPreview) {
+    if (!isPreview && !controlledLang) {
       document.documentElement.lang = lang;
     }
-  }, [lang, isPreview]);
+  }, [lang, isPreview, controlledLang]);
 
   useEffect(() => {
-    if (!isPreview) {
+    if (!isPreview && !controlledTheme) {
       document.documentElement.classList.toggle('dark', theme === 'dark');
       window.localStorage.setItem('marbs-theme', theme);
     }
-  }, [theme, isPreview]);
+  }, [theme, isPreview, controlledTheme]);
 
-  const handleToggleLang = () => setLang((prev) => (prev === 'en' ? 'as' : 'en'));
-  const handleToggleTheme = () =>
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  const handleToggleLang = controlledToggleLang ?? (() => setLocalLang((prev) => (prev === 'en' ? 'as' : 'en')));
+  const handleToggleTheme =
+    controlledToggleTheme ?? (() => setLocalTheme((prev) => (prev === 'light' ? 'dark' : 'light')));
 
   const appearanceStyle = useMemo(
     () => buildAppearanceVars(site, theme),
@@ -234,6 +253,7 @@ function PublicSiteView({
           customBlocksCount={blocks.length}
           hasAnnouncement={effectiveHasAnnouncement}
           isPreview={isPreview}
+          onNavigate={isPreview ? undefined : onNavigate}
         />
 
         <main className={`flex-1 ${!showHero && !isPreview ? 'pt-[60px]' : ''}`}>
@@ -449,13 +469,38 @@ function extractTicketIdFromLocation(loc: Pick<Location, 'pathname' | 'hash'>): 
   return null;
 }
 
+function extractCalendarYearFromLocation(
+  loc: Pick<Location, 'pathname' | 'hash'>
+): CalendarYear | null {
+  const pathMatch = (loc.pathname || '').match(/^\/calendar(?:\/(2026|2027))?\/?$/i);
+  if (pathMatch) {
+    if (pathMatch[1] === '2027') return 2027;
+    if (pathMatch[1] === '2026') return 2026;
+    return new Date().getFullYear() === 2027 ? 2027 : 2026;
+  }
+  const cleanHash = (loc.hash || '').split('?')[0].replace(/^#/, '');
+  const hashMatch = cleanHash.match(/^\/?calendar(?:\/(2026|2027))?\/?$/i);
+  if (hashMatch) {
+    if (hashMatch[1] === '2027') return 2027;
+    if (hashMatch[1] === '2026') return 2026;
+    return new Date().getFullYear() === 2027 ? 2027 : 2026;
+  }
+  return null;
+}
+
 interface AppRouterProps {
   isAdminRoute: boolean;
   activeTicketId: string | null;
+  activeCalendarYear: CalendarYear | null;
   navigateTo: (path: string) => void;
 }
 
-function AppRouter({ isAdminRoute, activeTicketId, navigateTo }: AppRouterProps) {
+function AppRouter({
+  isAdminRoute,
+  activeTicketId,
+  activeCalendarYear,
+  navigateTo,
+}: AppRouterProps) {
   const {
     publishedSite,
     publishedArtists,
@@ -474,11 +519,47 @@ function AppRouter({ isAdminRoute, activeTicketId, navigateTo }: AppRouterProps)
     allTicketTiers,
   } = useCms();
 
+  const [lang, setLang] = useState<Language>(() => {
+    if (typeof window === 'undefined') return 'en';
+    return window.localStorage.getItem('marbs-lang') === 'as' ? 'as' : 'en';
+  });
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return publishedSite.appearance.defaultTheme || 'light';
+    const saved = window.localStorage.getItem('marbs-theme');
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+
+  useEffect(() => {
+    if (isAdminRoute) return;
+    document.documentElement.lang = lang;
+    window.localStorage.setItem('marbs-lang', lang);
+  }, [lang, isAdminRoute]);
+
+  useEffect(() => {
+    if (isAdminRoute) return;
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    window.localStorage.setItem('marbs-theme', theme);
+  }, [theme, isAdminRoute]);
+
+  const handleToggleLang = () => setLang((prev) => (prev === 'en' ? 'as' : 'en'));
+  const handleToggleTheme = () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+
+  const sanitizedSite = useMemo(
+    () => sanitizePublicSiteForDisplay(publishedSite),
+    [publishedSite]
+  );
+  const calendarAppearanceStyle = useMemo(
+    () => buildAppearanceVars(sanitizedSite, theme),
+    [sanitizedSite, theme]
+  );
+
   const currentPublicPath = activeTicketId
     ? `/ticket/${activeTicketId}`
-    : typeof window !== 'undefined'
-      ? window.location.pathname || '/'
-      : '/';
+    : activeCalendarYear
+      ? `/calendar/${activeCalendarYear}`
+      : typeof window !== 'undefined'
+        ? window.location.pathname || '/'
+        : '/';
 
   useRegisterPublicVisitor(currentPublicPath, !isAdminRoute);
 
@@ -523,6 +604,27 @@ function AppRouter({ isAdminRoute, activeTicketId, navigateTo }: AppRouterProps)
     );
   }
 
+  if (activeCalendarYear) {
+    return (
+      <SmoothScrollProvider enabled={false}>
+        <Suspense fallback={<RouteChunkFallback label={`Loading ${activeCalendarYear} Assamese Calendar…`} />}>
+          <AssameseCalendarPage
+            year={activeCalendarYear}
+            lang={lang}
+            onToggleLang={handleToggleLang}
+            theme={theme}
+            onToggleTheme={handleToggleTheme}
+            site={sanitizedSite}
+            customBlocksCount={publishedBlocks.length}
+            appearanceStyle={calendarAppearanceStyle}
+            onNavigate={navigateTo}
+            onOpenAdmin={() => navigateTo('/admin')}
+          />
+        </Suspense>
+      </SmoothScrollProvider>
+    );
+  }
+
   return (
     <PublicSiteView
       site={publishedSite}
@@ -533,6 +635,11 @@ function AppRouter({ isAdminRoute, activeTicketId, navigateTo }: AppRouterProps)
       blocks={publishedBlocks}
       ticketTiers={publishedTicketTiers}
       heroImageReady={siteResolved}
+      lang={lang}
+      onToggleLang={handleToggleLang}
+      theme={theme}
+      onToggleTheme={handleToggleTheme}
+      onNavigate={navigateTo}
       onOpenAdmin={() => navigateTo('/admin')}
     />
   );
@@ -545,11 +652,15 @@ export default function App() {
   const [activeTicketId, setActiveTicketId] = useState<string | null>(() =>
     typeof window !== 'undefined' ? extractTicketIdFromLocation(window.location) : null
   );
+  const [activeCalendarYear, setActiveCalendarYear] = useState<CalendarYear | null>(() =>
+    typeof window !== 'undefined' ? extractCalendarYearFromLocation(window.location) : null
+  );
 
   useEffect(() => {
     const syncRoute = () => {
       setIsAdminRoute(isAdminOrAuthRoute(window.location));
       setActiveTicketId(extractTicketIdFromLocation(window.location));
+      setActiveCalendarYear(extractCalendarYearFromLocation(window.location));
     };
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
@@ -566,6 +677,21 @@ export default function App() {
     }
     setIsAdminRoute(isAdminOrAuthRoute(window.location));
     setActiveTicketId(extractTicketIdFromLocation(window.location));
+    setActiveCalendarYear(extractCalendarYearFromLocation(window.location));
+
+    const hashIndex = path.indexOf('#');
+    if (hashIndex !== -1) {
+      const targetId = path.slice(hashIndex + 1);
+      window.setTimeout(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          const top = el.getBoundingClientRect().top + window.scrollY - 60;
+          window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        }
+      }, 80);
+      return;
+    }
+
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -575,6 +701,7 @@ export default function App() {
         <AppRouter
           isAdminRoute={isAdminRoute}
           activeTicketId={activeTicketId}
+          activeCalendarYear={activeCalendarYear}
           navigateTo={navigateTo}
         />
       </CmsProvider>
