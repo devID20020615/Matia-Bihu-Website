@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Language, UI_COPY, toAssameseDigits } from '../data/festivalData';
 import { CmsArtistRecord, SiteStateData } from '../types/cms';
@@ -54,6 +54,72 @@ function AnimatedCountdownUnit({
   );
 }
 
+// Isolated 1Hz countdown component so ticking seconds never re-render the full HeroStage during scroll
+const HeroCountdown = memo(function HeroCountdown({
+  countdownIso,
+  countdownLabel,
+  lang,
+  prefersReduced,
+}: {
+  countdownIso: string;
+  countdownLabel: string;
+  lang: Language;
+  prefersReduced: boolean;
+}) {
+  const [countdown, setCountdown] = useState<CountdownParts>(() =>
+    getCountdown(countdownIso)
+  );
+
+  useEffect(() => {
+    setCountdown(getCountdown(countdownIso));
+    const id = window.setInterval(() => {
+      setCountdown(getCountdown(countdownIso));
+    }, 1_000);
+    return () => window.clearInterval(id);
+  }, [countdownIso]);
+
+  const fmt = (n: number, pad = false) => {
+    const raw = pad ? String(n).padStart(2, '0') : String(n);
+    return lang === 'as' ? toAssameseDigits(raw) : raw;
+  };
+
+  return (
+    <p className="font-kicker tabular-nums text-[#efe5ce]/80">
+      {countdown.arrived ? (
+        <span className="text-[#d3a347]">{UI_COPY.hero.celebrating[lang]}</span>
+      ) : (
+        <span className="inline-flex flex-wrap items-baseline justify-end gap-x-1.5">
+          <span>{countdownLabel}</span>
+          <span aria-hidden="true">·</span>
+          <strong className="inline-flex items-baseline gap-x-1.5 text-[#d3a347] font-semibold">
+            <AnimatedCountdownUnit
+              value={fmt(countdown.days, false)}
+              unit={UI_COPY.hero.daysUnit[lang]}
+              reducedMotion={prefersReduced}
+            />
+            <AnimatedCountdownUnit
+              value={fmt(countdown.hours, true)}
+              unit={UI_COPY.hero.hoursUnit[lang]}
+              reducedMotion={prefersReduced}
+            />
+            <AnimatedCountdownUnit
+              value={fmt(countdown.minutes, true)}
+              unit={UI_COPY.hero.minsUnit[lang]}
+              reducedMotion={prefersReduced}
+            />
+            <AnimatedCountdownUnit
+              value={fmt(countdown.seconds, true)}
+              unit={UI_COPY.hero.secsUnit[lang]}
+              reducedMotion={prefersReduced}
+            />
+          </strong>
+          <span>{UI_COPY.hero.toGo[lang]}</span>
+        </span>
+      )}
+    </p>
+  );
+});
+
 interface HeroStageProps {
   lang: Language;
   site: SiteStateData;
@@ -71,18 +137,12 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
     initialized: false,
   });
   const prefersReduced = Boolean(useReducedMotion());
-  const [countdown, setCountdown] = useState<CountdownParts>(() =>
-    getCountdown(site.hero.countdownIso)
-  );
   const [imgFailed, setImgFailed] = useState(false);
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const [imgNaturalSize, setImgNaturalSize] = useState<{ width: number; height: number } | null>(
     null
-  );
-  const [stageHeightPx, setStageHeightPx] = useState<number>(() =>
-    typeof window !== 'undefined' ? window.innerHeight : 0
   );
   const [maxPanPx, setMaxPanPx] = useState<number>(() => {
     if (typeof window === 'undefined' || window.innerWidth >= 768) return 0;
@@ -167,13 +227,17 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
 
       panStateRef.current.lastViewportWidth = currentWidth;
 
-      const measuredHeight = Math.ceil(window.innerHeight);
+      // Measure the CSS-locked 100svh stage element height so mobile browser URL bar show/hide never jumps vertical height
+      const measuredHeight =
+        stageEl && stageEl.clientHeight > 0
+          ? Math.ceil(stageEl.clientHeight)
+          : Math.ceil(window.innerHeight);
       const activeViewportHeight = widthChanged
         ? measuredHeight
         : panStateRef.current.stageHeightPx;
       const activeViewportWidth = stageEl?.clientWidth || currentWidth;
 
-      // Compute exact rendered image width from natural aspect ratio and locked stage height
+      // Compute exact rendered image width from natural aspect ratio and locked 100svh stage height
       const aspect =
         imgNaturalSize && imgNaturalSize.height > 0
           ? imgNaturalSize.width / imgNaturalSize.height
@@ -190,6 +254,16 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       const nextMaxPan = Math.max(0, Math.ceil(effectiveImgWidth - activeViewportWidth));
       const prevMaxPan = panStateRef.current.maxPanPx;
 
+      // Never alter hero total height mid-scroll if the visitor has already scrolled below the hero
+      if (
+        !widthChanged &&
+        prevMaxPan > 0 &&
+        window.scrollY > prevMaxPan + 40 &&
+        Math.abs(nextMaxPan - prevMaxPan) > 2
+      ) {
+        return;
+      }
+
       // Preserve normalized horizontal pan progress across viewport/orientation resizes
       if (prevMaxPan > 0 && nextMaxPan > 0 && prevMaxPan !== nextMaxPan) {
         const progress = Math.max(0, Math.min(1, panStateRef.current.panPx / prevMaxPan));
@@ -204,9 +278,6 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       panStateRef.current.stageHeightPx = activeViewportHeight;
       panStateRef.current.maxPanPx = nextMaxPan;
 
-      if (widthChanged) {
-        setStageHeightPx((prev) => (prev !== activeViewportHeight ? activeViewportHeight : prev));
-      }
       setMaxPanPx((prev) => (prev !== nextMaxPan ? nextMaxPan : prev));
 
       if (imgEl && nextMaxPan > 0) {
@@ -234,8 +305,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
   // Keep panStateRef synchronized when state metrics update without tearing down active touch listeners
   useEffect(() => {
     panStateRef.current.maxPanPx = maxPanPx;
-    panStateRef.current.stageHeightPx = stageHeightPx;
-  }, [maxPanPx, stageHeightPx]);
+  }, [maxPanPx]);
 
   // 3-Stage Mobile Pinned Horizontal Scroll Controller (Touch + Wheel + Native Scroll Sync)
   // Dependent ONLY on [isMobile] so mid-scroll metric updates never tear down active touch gestures
@@ -550,15 +620,8 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
     };
   }, [isMobile]);
 
-  useEffect(() => {
-    setCountdown(getCountdown(site.hero.countdownIso));
-    const id = window.setInterval(() => {
-      setCountdown(getCountdown(site.hero.countdownIso));
-    }, 1_000);
-    return () => window.clearInterval(id);
-  }, [site.hero.countdownIso]);
-
-  // 1-to-1 cursor-synced golden stage spotlight + smooth idle drift (gated by IntersectionObserver, zero getBoundingClientRect inside RAF)
+  // 1-to-1 cursor-synced golden stage spotlight + smooth idle drift
+  // Zero getBoundingClientRect() inside scroll events — reads geometry only on resize/intersection
   useEffect(() => {
     const heroEl = heroRef.current;
     if (!heroEl) return;
@@ -566,7 +629,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
     const cachedRect = {
       width: window.innerWidth,
       height: window.innerHeight,
-      top: 0,
+      docTop: 0,
       left: 0,
     };
 
@@ -575,7 +638,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       const rect = targetEl.getBoundingClientRect();
       cachedRect.width = rect.width || window.innerWidth;
       cachedRect.height = rect.height || window.innerHeight;
-      cachedRect.top = rect.top;
+      cachedRect.docTop = rect.top + window.scrollY;
       cachedRect.left = rect.left;
     };
 
@@ -594,7 +657,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
     let isPointerInside = false;
     let lastScrollTime = 0;
     let pointerRafId = 0;
-    let rectRafId = 0;
+    let resizeRafId = 0;
     let idleRafId = 0;
     let pendingClientX = 0;
     let pendingClientY = 0;
@@ -609,8 +672,11 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       if (!pointerRafId) {
         pointerRafId = window.requestAnimationFrame(() => {
           pointerRafId = 0;
+          const currentTop = isMobile
+            ? Math.min(0, panStateRef.current.maxPanPx - window.scrollY)
+            : cachedRect.docTop - window.scrollY;
           const relX = pendingClientX - cachedRect.left;
-          const relY = pendingClientY - cachedRect.top;
+          const relY = pendingClientY - currentTop;
           if (
             relX >= 0 &&
             relX <= cachedRect.width &&
@@ -633,15 +699,19 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       spotStateRef.current.idleSince = 0;
     };
 
-    const onScrollOrResize = () => {
-      lastScrollTime = performance.now();
-      if (!isHeroVisible || rectRafId) return;
-      rectRafId = window.requestAnimationFrame(() => {
-        rectRafId = 0;
+    const onResize = () => {
+      if (!isHeroVisible || resizeRafId) return;
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = 0;
         if (isHeroVisible) {
           updateCachedRect();
         }
       });
+    };
+
+    // Pure timestamp stamp on scroll — zero layout reads, zero RAF queuing
+    const onScrollStamp = () => {
+      lastScrollTime = performance.now();
     };
 
     const startIdleLoop = () => {
@@ -651,7 +721,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
           idleRafId = 0;
           return;
         }
-        const isActivelyScrolling = t - lastScrollTime < 110;
+        const isActivelyScrolling = t - lastScrollTime < 140;
         const shouldAutoSweep =
           !isPointerInside || t - spotStateRef.current.idleSince > 1100;
 
@@ -697,8 +767,8 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
     heroEl.addEventListener('mouseleave', handlePointerLeave, { passive: true });
     document.addEventListener('mouseleave', handlePointerLeave, { passive: true });
     window.addEventListener('blur', handlePointerLeave, { passive: true });
-    window.addEventListener('resize', onScrollOrResize, { passive: true });
-    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('scroll', onScrollStamp, { passive: true });
     startIdleLoop();
 
     return () => {
@@ -708,18 +778,13 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       heroEl.removeEventListener('mouseleave', handlePointerLeave);
       document.removeEventListener('mouseleave', handlePointerLeave);
       window.removeEventListener('blur', handlePointerLeave);
-      window.removeEventListener('resize', onScrollOrResize);
-      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScrollStamp);
       if (pointerRafId) window.cancelAnimationFrame(pointerRafId);
-      if (rectRafId) window.cancelAnimationFrame(rectRafId);
+      if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
       stopIdleLoop();
     };
   }, [prefersReduced, isMobile]);
-
-  const fmt = (n: number, pad = false) => {
-    const raw = pad ? String(n).padStart(2, '0') : String(n);
-    return lang === 'as' ? toAssameseDigits(raw) : raw;
-  };
 
   return (
     <header
@@ -729,29 +794,21 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
       style={
         isMobile && maxPanPx > 0
           ? {
-              height:
-                stageHeightPx > 0
-                  ? `${stageHeightPx + maxPanPx}px`
-                  : `calc(100dvh + ${maxPanPx}px)`,
+              height: `calc(100svh + ${maxPanPx}px)`,
             }
           : undefined
       }
       className={
         isMobile
-          ? 'relative w-full bg-[#110807] text-[#efe5ce]'
+          ? 'relative w-full min-h-[100svh] bg-[#110807] text-[#efe5ce]'
           : 'relative min-h-[100svh] w-full bg-[#110807] text-[#efe5ce] overflow-hidden flex flex-col justify-end'
       }
     >
       <div
         ref={stageRef}
-        style={
-          isMobile && stageHeightPx > 0
-            ? { height: `${stageHeightPx}px` }
-            : undefined
-        }
         className={
           isMobile
-            ? 'sticky top-0 h-[100dvh] w-full overflow-hidden flex flex-col justify-end'
+            ? 'sticky top-0 h-[100svh] w-full overflow-hidden flex flex-col justify-end transform-gpu'
             : 'contents'
         }
       >
@@ -829,7 +886,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
         {features.showKopouPetals && <KopouPetalsCanvas density="hero" />}
 
         {/* Sculptural Assamese Display — Clean Exterior Outline */}
-        <div className="absolute inset-0 grid place-items-center pb-[8vh] px-[5vw] pointer-events-none select-none z-[3]">
+        <div className="absolute inset-0 grid place-items-center pb-[8svh] px-[5vw] pointer-events-none select-none z-[3]">
           <h1
             aria-label={`${site.brand.en} — ${site.hero.line1} ${site.hero.line2}`}
             className="bihu-glyph-outline text-center leading-[1.28] py-6"
@@ -847,7 +904,7 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
         {/* Illuminated Golden Layer — Exact 1:1 cursor sync */}
         <div
           aria-hidden="true"
-          className="bihu-spotlight-mask absolute inset-0 grid place-items-center pb-[8vh] px-[5vw] pointer-events-none select-none z-[3]"
+          className="bihu-spotlight-mask absolute inset-0 grid place-items-center pb-[8svh] px-[5vw] pointer-events-none select-none z-[3]"
         >
           <div
             className="text-center leading-[1.28] py-6 text-[#e0b356]"
@@ -875,39 +932,12 @@ export function HeroStage({ lang, site, artists }: HeroStageProps) {
               {site.hero.location[lang] || site.hero.location.en}
             </p>
             {features.showCountdown && (
-              <p className="font-kicker tabular-nums text-[#efe5ce]/80">
-                {countdown.arrived ? (
-                  <span className="text-[#d3a347]">{UI_COPY.hero.celebrating[lang]}</span>
-                ) : (
-                  <span className="inline-flex flex-wrap items-baseline justify-end gap-x-1.5">
-                    <span>{site.hero.countdownLabel[lang] || UI_COPY.hero.countdownLabel[lang]}</span>
-                    <span aria-hidden="true">·</span>
-                    <strong className="inline-flex items-baseline gap-x-1.5 text-[#d3a347] font-semibold">
-                      <AnimatedCountdownUnit
-                        value={fmt(countdown.days, false)}
-                        unit={UI_COPY.hero.daysUnit[lang]}
-                        reducedMotion={prefersReduced}
-                      />
-                      <AnimatedCountdownUnit
-                        value={fmt(countdown.hours, true)}
-                        unit={UI_COPY.hero.hoursUnit[lang]}
-                        reducedMotion={prefersReduced}
-                      />
-                      <AnimatedCountdownUnit
-                        value={fmt(countdown.minutes, true)}
-                        unit={UI_COPY.hero.minsUnit[lang]}
-                        reducedMotion={prefersReduced}
-                      />
-                      <AnimatedCountdownUnit
-                        value={fmt(countdown.seconds, true)}
-                        unit={UI_COPY.hero.secsUnit[lang]}
-                        reducedMotion={prefersReduced}
-                      />
-                    </strong>
-                    <span>{UI_COPY.hero.toGo[lang]}</span>
-                  </span>
-                )}
-              </p>
+              <HeroCountdown
+                countdownIso={site.hero.countdownIso}
+                countdownLabel={site.hero.countdownLabel[lang] || UI_COPY.hero.countdownLabel[lang]}
+                lang={lang}
+                prefersReduced={prefersReduced}
+              />
             )}
           </motion.div>
         </div>

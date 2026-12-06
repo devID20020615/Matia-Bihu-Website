@@ -48,7 +48,7 @@ export function FaqSection({ lang, site, chapterNum }: FaqSectionProps) {
       className="max-w-[1440px] mx-auto px-[4vw] py-[clamp(64px,7.5vw,112px)] border-t border-[var(--line)] grid grid-cols-1 lg:grid-cols-[1fr_4fr] gap-10 lg:gap-[3vw]"
     >
       {/* Chapter Rail */}
-      <div className="lg:sticky lg:top-24 self-start text-[var(--mute)]">
+      <div className="lg:sticky lg:top-24 self-start text-[var(--mute)] transform-gpu">
         <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
           {chapterNum || UI_COPY.faq.chapterNum[lang]}
         </span>

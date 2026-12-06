@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Language, UI_COPY } from '../data/festivalData';
 import { CmsCommitteeRecord, SiteStateData } from '../types/cms';
@@ -17,14 +18,16 @@ export function CommitteeSection({
   chapterNum,
 }: CommitteeSectionProps) {
   const prefersReduced = useReducedMotion();
+  const sectionRef = useRef<HTMLElement>(null);
 
   return (
     <section
       id="team"
+      ref={sectionRef}
       className="max-w-[1440px] mx-auto px-[4vw] py-[clamp(72px,9vw,140px)] border-t border-[var(--line)] grid grid-cols-1 lg:grid-cols-[1fr_4fr] gap-10 lg:gap-[3vw]"
     >
       {/* Chapter Rail with Scroll-Linked Jaapi Medallion */}
-      <div className="lg:sticky lg:top-24 self-start flex lg:flex-col items-center lg:items-start justify-between gap-4 text-[var(--mute)]">
+      <div className="lg:sticky lg:top-24 self-start flex lg:flex-col items-center lg:items-start justify-between gap-4 text-[var(--mute)] transform-gpu">
         <div>
           <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
             {chapterNum || UI_COPY.committee.chapterNum[lang]}
@@ -34,7 +37,12 @@ export function CommitteeSection({
           </span>
         </div>
         {site.appearance.features.showJaapiMedallions && (
-          <JaapiMedallion size={52} scrollLinked className="opacity-75 lg:mt-4" />
+          <JaapiMedallion
+            size={52}
+            scrollLinked
+            scrollTargetRef={sectionRef}
+            className="opacity-75 lg:mt-4"
+          />
         )}
       </div>
 
@@ -57,7 +65,7 @@ export function CommitteeSection({
           {site.committeeSection.subtitle[lang] || UI_COPY.committee.subtitle[lang]}
         </p>
 
-        <div className="border-t border-[var(--line-strong)]">
+        <div className="border-t border-[var(--line-strong)] min-h-[240px]">
           {committee.map((member, idx) => (
             <motion.div
               key={member.id}

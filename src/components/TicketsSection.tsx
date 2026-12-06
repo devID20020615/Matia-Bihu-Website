@@ -287,7 +287,7 @@ export function TicketsSection({
             </p>
           </div>
         ) : (
-          <div className="mt-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="mt-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 min-h-[420px]">
             {visibleTiers.map((tier) => {
               const remaining = Math.max(0, tier.capacity - tier.bookedCount);
               const soldOut = remaining <= 0;

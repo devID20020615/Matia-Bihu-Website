@@ -43,7 +43,7 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-[#f8f9fb] text-[#111827] p-6">
+        <div className="min-h-[100svh] flex items-center justify-center bg-[#f8f9fb] text-[#111827] p-6">
           <div className="max-w-lg w-full bg-white border border-[#e5e7eb] rounded-xl p-6 shadow-sm space-y-4">
             <div className="space-y-1">
               <p className="text-xs font-semibold uppercase tracking-wider text-[#b91c1c]">

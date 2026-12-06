@@ -148,13 +148,15 @@ export function FooterSection({
                 <img
                   src={site.logoUrl || '/logo.png'}
                   alt="Matia Anchalik Rongali Bihu Sanmilani logo"
+                  width={64}
+                  height={64}
                   decoding="async"
                   onError={(e) => {
                     if (!e.currentTarget.src.endsWith('/logo.png')) {
                       e.currentTarget.src = '/logo.png';
                     }
                   }}
-                  className="h-14 sm:h-16 w-auto object-contain shrink-0 drop-shadow-[0_0_14px_rgba(239,229,206,0.34)]"
+                  className="h-14 sm:h-16 w-14 sm:w-16 object-contain shrink-0 drop-shadow-[0_0_14px_rgba(239,229,206,0.34)]"
                 />
                 <span aria-hidden="true" className="h-9 w-[1px] bg-[#d3a347]/35 shrink-0" />
                 <div className="min-w-0 space-y-1">

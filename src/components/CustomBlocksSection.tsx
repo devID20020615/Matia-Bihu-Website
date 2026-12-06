@@ -22,7 +22,7 @@ export function CustomBlocksSection({ lang, blocks }: CustomBlocksSectionProps) 
       id="notices"
       className="max-w-[1440px] mx-auto px-[4vw] py-[clamp(64px,8vw,120px)] border-t border-[var(--line)] grid grid-cols-1 lg:grid-cols-[1fr_4fr] gap-10 lg:gap-[3vw]"
     >
-      <div className="lg:sticky lg:top-24 self-start text-[var(--mute)]">
+      <div className="lg:sticky lg:top-24 self-start text-[var(--mute)] transform-gpu">
         <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
           ✦
         </span>

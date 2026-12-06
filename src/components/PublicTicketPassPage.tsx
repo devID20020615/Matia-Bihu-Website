@@ -180,7 +180,7 @@ export function PublicTicketPassPage({
   const isCancelled = pass !== null && pass.status === 'cancelled';
 
   return (
-    <div className="min-h-[100dvh] bg-[#0e0706] text-[#efe5ce] flex flex-col selection:bg-[#8a151e] selection:text-[#efe5ce]">
+    <div className="min-h-[100svh] bg-[#0e0706] text-[#efe5ce] flex flex-col selection:bg-[#8a151e] selection:text-[#efe5ce]">
       {/* Warm Festive Radial Backdrop */}
       <div
         aria-hidden="true"
@@ -192,7 +192,7 @@ export function PublicTicketPassPage({
       />
 
       {/* Top Brand Header */}
-      <header className="relative z-10 border-b border-[#efe5ce]/10 bg-[#120908]/90 backdrop-blur-md">
+      <header className="relative z-10 border-b border-[#efe5ce]/10 bg-[#120908]/90 backdrop-blur-md transform-gpu">
         <div className="mx-auto max-w-4xl px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <button
             type="button"

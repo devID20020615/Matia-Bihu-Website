@@ -17,7 +17,7 @@ export function PublicLiveVisitorBadge({ lang, enabled }: PublicLiveVisitorBadge
 
   return (
     <div
-      className="fixed bottom-4 left-4 z-30 pointer-events-none select-none inline-flex items-center gap-2 border border-[#d3a347]/45 bg-[#140d0b]/92 px-3 py-1.5 text-[11px] tracking-wide text-[#efe5ce] shadow-lg backdrop-blur-sm"
+      className="fixed bottom-4 left-4 z-30 pointer-events-none select-none inline-flex items-center gap-2 border border-[#d3a347]/45 bg-[#140d0b]/92 px-3 py-1.5 text-[11px] tracking-wide text-[#efe5ce] shadow-lg backdrop-blur-sm transform-gpu will-change-transform"
       style={{ marginBottom: 'env(safe-area-inset-bottom, 0px)' }}
       aria-live="polite"
     >

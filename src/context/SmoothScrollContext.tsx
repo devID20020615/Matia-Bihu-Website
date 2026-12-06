@@ -70,8 +70,8 @@ export function SmoothScrollProvider({ enabled, children }: SmoothScrollProvider
     }
 
     const lenis = new Lenis({
-      lerp: 0.11,
-      wheelMultiplier: 0.95,
+      lerp: 0.12,
+      wheelMultiplier: 0.9,
       smoothWheel: true,
       syncTouch: false,
       autoRaf: false,
@@ -110,16 +110,87 @@ export function SmoothScrollProvider({ enabled, children }: SmoothScrollProvider
     document.documentElement.classList.add('lenis', 'lenis-smooth');
 
     let rafId = 0;
-    const raf = (time: number) => {
-      lenis.raf(time);
-      rafId = window.requestAnimationFrame(raf);
-    };
-    rafId = window.requestAnimationFrame(raf);
+    let resizeRafId = 0;
+    let isLockedByModal = document.body.style.overflow === 'hidden';
 
-    return () => {
+    const startRaf = () => {
+      if (rafId || document.hidden) return;
+      const tick = (time: number) => {
+        lenis.raf(time);
+        rafId = window.requestAnimationFrame(tick);
+      };
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const stopRaf = () => {
       if (rafId) {
         window.cancelAnimationFrame(rafId);
+        rafId = 0;
       }
+    };
+
+    const scheduleResize = () => {
+      if (resizeRafId) return;
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = 0;
+        lenis.resize();
+      });
+    };
+
+    if (isLockedByModal) {
+      lenis.stop();
+    }
+
+    // Keep Lenis scroll limits synchronized whenever dynamic CMS data, images, or accordions alter document height
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            scheduleResize();
+          })
+        : null;
+    resizeObserver?.observe(document.body);
+
+    // Automatically pause/resume Lenis when modals or drawers toggle body overflow: hidden so residual inertia never jumps
+    const styleObserver =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            const nextLocked = document.body.style.overflow === 'hidden';
+            if (nextLocked !== isLockedByModal) {
+              isLockedByModal = nextLocked;
+              if (nextLocked) {
+                lenis.stop();
+              } else {
+                lenis.start();
+                scheduleResize();
+              }
+            }
+          })
+        : null;
+    styleObserver?.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['style'],
+    });
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stopRaf();
+      } else {
+        scheduleResize();
+        startRaf();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    startRaf();
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      resizeObserver?.disconnect();
+      styleObserver?.disconnect();
+      if (resizeRafId) {
+        window.cancelAnimationFrame(resizeRafId);
+      }
+      stopRaf();
       lenis.destroy();
       lenisRef.current = null;
       document.documentElement.classList.remove('lenis', 'lenis-smooth', 'lenis-stopped');

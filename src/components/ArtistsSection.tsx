@@ -56,12 +56,16 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
   }, [artists]);
 
   // Keep the floating preview synchronized with whichever row is under the cursor during smooth scroll
+  // Throttled (~90ms) so document.elementFromPoint never triggers per-frame layout/hit-test thrashing
   useEffect(() => {
     if (!hoveredArtistId) return;
     let rafId = 0;
+    let settleTimer = 0;
+    let lastCheckAt = 0;
 
     const syncUnderCursorOnScroll = () => {
       rafId = 0;
+      lastCheckAt = performance.now();
       if (!pointerPosRef.current.active) {
         setHoveredArtistId(null);
         return;
@@ -78,15 +82,24 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
     };
 
     const onScroll = () => {
-      if (!rafId) {
+      const now = performance.now();
+      if (!rafId && now - lastCheckAt >= 90) {
         rafId = window.requestAnimationFrame(syncUnderCursorOnScroll);
       }
+      if (settleTimer) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        settleTimer = 0;
+        if (!rafId) {
+          rafId = window.requestAnimationFrame(syncUnderCursorOnScroll);
+        }
+      }, 110);
     };
 
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', onScroll);
       if (rafId) window.cancelAnimationFrame(rafId);
+      if (settleTimer) window.clearTimeout(settleTimer);
     };
   }, [hoveredArtistId]);
 
@@ -164,7 +177,7 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
       className="max-w-[1440px] mx-auto px-[4vw] py-[clamp(72px,9vw,140px)] border-t border-[var(--line)] grid grid-cols-1 lg:grid-cols-[1fr_4fr] gap-10 lg:gap-[3vw]"
     >
       {/* Chapter Rail */}
-      <div className="lg:sticky lg:top-24 self-start text-[var(--mute)]">
+      <div className="lg:sticky lg:top-24 self-start text-[var(--mute)] transform-gpu">
         <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
           {chapterNum || UI_COPY.artists.chapterNum[lang]}
         </span>
@@ -193,7 +206,7 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
 
         <div
           ref={rosterRef}
-          className="border-t border-[var(--line-strong)]"
+          className="border-t border-[var(--line-strong)] min-h-[320px]"
           onPointerLeave={clearHover}
           onMouseLeave={clearHover}
         >
@@ -322,7 +335,7 @@ export function ArtistsSection({ lang, site, artists, chapterNum }: ArtistsSecti
           y: springY,
           width: 'min(22vw, 250px)',
         }}
-        className="fixed left-0 top-0 z-40 pointer-events-none"
+        className="fixed left-0 top-0 z-40 pointer-events-none transform-gpu will-change-transform"
       >
         <AnimatePresence>
           {showFloatingPreview && hoveredArtist && (

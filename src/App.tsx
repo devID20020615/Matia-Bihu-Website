@@ -215,13 +215,13 @@ function PublicSiteView({
     <SmoothScrollProvider enabled={!isPreview && !prefersReduced}>
       <div
         style={appearanceStyle}
-        className={`${theme === 'dark' ? 'dark' : ''} min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] selection:bg-[var(--crimson)] selection:text-[#efe5ce]`}
+        className={`${theme === 'dark' ? 'dark' : ''} min-h-[100svh] flex flex-col bg-[var(--bg)] text-[var(--ink)] selection:bg-[var(--crimson)] selection:text-[#efe5ce]`}
       >
         {!prefersReduced && !isPreview && (
           <motion.div
             aria-hidden="true"
             style={{ scaleX: scrollYProgress, transformOrigin: '0% 50%' }}
-            className="fixed top-0 left-0 right-0 h-[2px] bg-[var(--crimson)] z-50 pointer-events-none will-change-transform"
+            className="fixed top-0 left-0 right-0 h-[2px] bg-[var(--crimson)] z-50 pointer-events-none transform-gpu will-change-transform [contain:strict]"
           />
         )}
 

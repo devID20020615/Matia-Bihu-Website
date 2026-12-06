@@ -79,7 +79,7 @@ export function MomentsSection({
       className="max-w-[1440px] mx-auto px-[4vw] py-[clamp(72px,9vw,140px)] border-t border-[var(--line)] grid grid-cols-1 lg:grid-cols-[1fr_4fr] gap-10 lg:gap-[3vw]"
     >
       {/* Chapter Rail */}
-      <div className="lg:sticky lg:top-24 self-start text-[var(--mute)]">
+      <div className="lg:sticky lg:top-24 self-start text-[var(--mute)] transform-gpu">
         <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
           {chapterNum || UI_COPY.moments.chapterNum[lang]}
         </span>
@@ -156,7 +156,7 @@ export function MomentsSection({
               })}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-y-12 md:gap-x-7 items-start">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-y-12 md:gap-x-7 items-start min-h-[360px]">
               {filteredMoments.map((moment, idx) => {
                 const showPlate = !moment.image || failedImages[moment.id];
 
@@ -176,7 +176,7 @@ export function MomentsSection({
                       className="group block w-full text-left cursor-zoom-in"
                     >
                       <div
-                        style={{ aspectRatio: moment.aspectRatio }}
+                        style={{ aspectRatio: moment.aspectRatio || '4 / 3' }}
                         className="relative w-full overflow-hidden border border-[var(--line)] bg-[var(--surface)]"
                       >
                         {!showPlate ? (
@@ -292,7 +292,7 @@ export function MomentsSection({
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-4xl flex flex-col items-center"
             >
-              <div className="w-full max-h-[72vh] aspect-[16/10] overflow-hidden border border-[#efe5ce]/20 bg-[#1a0e0b]">
+              <div className="w-full max-h-[72svh] aspect-[16/10] overflow-hidden border border-[#efe5ce]/20 bg-[#1a0e0b]">
                 {activeMoment.image && !failedImages[activeMoment.id] ? (
                   <img
                     src={activeMoment.image}

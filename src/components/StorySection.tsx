@@ -34,53 +34,70 @@ function AnimatedCounter({
   suffix?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const valueRef = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true, amount: 0.4 });
   const prefersReduced = useReducedMotion();
-  const [displayValue, setDisplayValue] = useState(0);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(() => Boolean(prefersReduced));
 
   useEffect(() => {
-    if (!inView) return;
+    const valNode = valueRef.current;
+    if (!valNode) return;
+
+    if (!inView) {
+      valNode.textContent = formatNumberForLang(0, lang);
+      return;
+    }
+
     if (prefersReduced) {
-      setDisplayValue(target);
+      valNode.textContent = formatNumberForLang(target, lang);
       setDone(true);
       return;
     }
 
     let start: number | null = null;
     let rafId = 0;
+    let lastFormatted = '';
 
+    // Write directly to the text node during rAF so counting triggers zero React re-renders during scroll
     const step = (ts: number) => {
       if (start === null) start = ts;
       const progress = Math.min((ts - start) / 1500, 1);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayValue(Math.floor(target * eased));
+      const currentVal = progress < 1 ? Math.floor(target * eased) : target;
+      const formatted = formatNumberForLang(currentVal, lang);
+      if (formatted !== lastFormatted) {
+        lastFormatted = formatted;
+        valNode.textContent = formatted;
+      }
       if (progress < 1) {
         rafId = requestAnimationFrame(step);
       } else {
-        setDisplayValue(target);
         setDone(true);
       }
     };
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [inView, target, prefersReduced]);
+  }, [inView, target, lang, prefersReduced]);
 
   return (
-    <span ref={ref} className="tabular-nums">
-      {formatNumberForLang(displayValue, lang)}
-      {done && suffix ? (
+    <span ref={ref} className="tabular-nums inline-flex items-baseline">
+      <span ref={valueRef}>{formatNumberForLang(prefersReduced ? target : 0, lang)}</span>
+      {suffix ? (
         suffix === 'st' ? (
-          <sup className="text-[0.42em] font-editorial italic ml-0.5 align-super">
+          <sup
+            className={`text-[0.42em] font-editorial italic ml-0.5 align-super transition-opacity duration-200 ${
+              done ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
             {suffix}
           </sup>
         ) : (
-          suffix
+          <span className={`transition-opacity duration-200 ${done ? 'opacity-100' : 'opacity-0'}`}>
+            {suffix}
+          </span>
         )
-      ) : (
-        ''
-      )}
+      ) : null}
     </span>
   );
 }
@@ -96,8 +113,9 @@ export function StorySection({
 }) {
   const prefersReduced = useReducedMotion();
   const [imgFailed, setImgFailed] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
   const figureRef = useRef<HTMLElement>(null);
-  const figureInView = useInView(figureRef, { once: true, amount: 0.25 });
+  const figureInView = useInView(figureRef, { once: true, amount: 0.2 });
 
   useEffect(() => {
     setImgFailed(false);
@@ -110,16 +128,17 @@ export function StorySection({
 
   const youtubeIframeSrc = useMemo(() => {
     if (!youtubeEmbedBase) return null;
-    return buildYouTubePlayerSrc(youtubeEmbedBase, figureInView);
-  }, [youtubeEmbedBase, figureInView]);
+    return buildYouTubePlayerSrc(youtubeEmbedBase, true);
+  }, [youtubeEmbedBase]);
 
   return (
     <section
       id="about"
+      ref={sectionRef}
       className="max-w-[1440px] mx-auto px-[4vw] py-[clamp(72px,9vw,140px)] border-t border-[var(--line)] first:border-t-0 grid grid-cols-1 lg:grid-cols-[1fr_4fr] gap-10 lg:gap-[3vw]"
     >
       {/* Sticky Chapter Rail with Scroll-Linked Jaapi Medallion */}
-      <div className="lg:sticky lg:top-24 self-start flex lg:flex-col items-center lg:items-start justify-between gap-4 text-[var(--mute)]">
+      <div className="lg:sticky lg:top-24 self-start flex lg:flex-col items-center lg:items-start justify-between gap-4 text-[var(--mute)] transform-gpu">
         <div>
           <span className="block font-editorial italic font-medium text-[42px] leading-none text-[var(--crimson)] mb-2">
             {chapterNum || UI_COPY.story.chapterNum[lang]}
@@ -129,7 +148,12 @@ export function StorySection({
           </span>
         </div>
         {site.appearance.features.showJaapiMedallions && (
-          <JaapiMedallion size={54} scrollLinked className="opacity-80 lg:mt-4" />
+          <JaapiMedallion
+            size={54}
+            scrollLinked
+            scrollTargetRef={sectionRef}
+            className="opacity-80 lg:mt-4"
+          />
         )}
       </div>
 
@@ -203,16 +227,19 @@ export function StorySection({
         >
           <div className="relative aspect-[16/9] w-full overflow-hidden bg-[var(--surface)] border border-[var(--line)]">
             {youtubeIframeSrc ? (
-              <iframe
-                key={figureInView ? 'yt-autoplay' : 'yt-idle'}
-                src={youtubeIframeSrc}
-                title="YouTube video player"
-                loading="lazy"
-                className="w-full h-full border-0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                referrerPolicy="strict-origin-when-cross-origin"
-                allowFullScreen
-              />
+              figureInView ? (
+                <iframe
+                  src={youtubeIframeSrc}
+                  title="YouTube video player"
+                  loading="lazy"
+                  className="w-full h-full border-0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allowFullScreen
+                />
+              ) : (
+                <div className="w-full h-full bg-[#110807]" aria-hidden="true" />
+              )
             ) : !imgFailed && site.story.featuredImage ? (
               <img
                 src={site.story.featuredImage}

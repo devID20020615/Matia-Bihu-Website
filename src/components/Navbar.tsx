@@ -95,9 +95,9 @@ export function Navbar({
   return (
     <>
       <header
-        className={`${isPreview ? 'sticky' : 'fixed'} ${
-          hasAnnouncement && !scrolled ? 'top-[34px]' : 'top-0'
-        } left-0 right-0 z-40 transition-colors duration-300 ${
+        className={`${isPreview ? 'sticky' : 'fixed'} top-0 left-0 right-0 z-40 transform-gpu will-change-transform [backface-visibility:hidden] transition-[transform,background-color,color,border-color] duration-300 ${
+          hasAnnouncement && !scrolled ? 'translate-y-[34px]' : 'translate-y-0'
+        } ${
           scrolled
             ? 'bg-[var(--bg)]/94 text-[var(--ink)] border-b border-[var(--line)] backdrop-blur-md'
             : 'bg-gradient-to-b from-[#110807]/80 to-transparent text-[#efe5ce]'
@@ -114,13 +114,15 @@ export function Navbar({
             <img
               src={site.logoUrl || '/logo.png'}
               alt="Matia Anchalik Rongali Bihu Sanmilani logo"
+              width={36}
+              height={36}
               decoding="async"
               onError={(e) => {
                 if (!e.currentTarget.src.endsWith('/logo.png')) {
                   e.currentTarget.src = '/logo.png';
                 }
               }}
-              className={`h-8 sm:h-9 w-auto object-contain shrink-0 transition-[filter] duration-300 ${
+              className={`h-8 sm:h-9 w-8 sm:w-9 object-contain shrink-0 transition-[filter] duration-300 ${
                 !scrolled || theme === 'dark'
                   ? 'drop-shadow-[0_0_6px_rgba(239,229,206,0.48)]'
                   : 'drop-shadow-[0_1px_2px_rgba(28,16,12,0.16)]'

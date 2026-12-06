@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { RefObject, useRef } from 'react';
 import { motion, useInView, useReducedMotion, useScroll, useTransform } from 'motion/react';
 
 /**
@@ -77,16 +77,19 @@ export function GamosaWeaveDivider({ className = '' }: { className?: string }) {
 export function JaapiMedallion({
   size = 56,
   scrollLinked = true,
+  scrollTargetRef,
   className = '',
 }: {
   size?: number;
   scrollLinked?: boolean;
+  scrollTargetRef?: RefObject<HTMLElement | null>;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const prefersReduced = useReducedMotion();
+  // Prefer a non-sticky section container ref when inside sticky rails to avoid Motion sticky offset jitter
   const { scrollYProgress } = useScroll({
-    target: ref,
+    target: scrollTargetRef ?? ref,
     offset: ['start end', 'end start'],
   });
   const scrollRotate = useTransform(scrollYProgress, [0, 1], [-24, 36]);
@@ -96,7 +99,7 @@ export function JaapiMedallion({
   return (
     <div
       ref={ref}
-      className={`inline-flex items-center justify-center select-none pointer-events-none ${className}`}
+      className={`inline-flex items-center justify-center select-none pointer-events-none transform-gpu [contain:layout_paint] ${className}`}
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
@@ -104,6 +107,7 @@ export function JaapiMedallion({
         viewBox="0 0 120 120"
         width={size}
         height={size}
+        className="transform-gpu will-change-transform"
         style={scrollLinked && !prefersReduced ? { rotate: scrollRotate } : undefined}
         animate={
           !scrollLinked && !prefersReduced
@@ -232,10 +236,10 @@ export function KopouPetalsCanvas({ density = 'hero' }: { density?: 'hero' | 'fo
           <motion.div
             key={petal.id}
             style={{ left: petal.leftPct, top: '-28px' }}
-            className="absolute will-change-transform"
-            initial={{ y: '-5vh', x: 0, opacity: 0, rotate: petal.rotateStart }}
+            className="absolute transform-gpu will-change-transform"
+            initial={{ y: '-5svh', x: 0, opacity: 0, rotate: petal.rotateStart }}
             animate={{
-              y: ['0vh', '105vh'],
+              y: ['0svh', '105svh'],
               x: [0, petal.driftX, petal.driftX * 0.4, petal.driftX * 1.15],
               opacity: [0, 0.52, 0.45, 0],
               rotate: [petal.rotateStart, petal.rotateEnd],
