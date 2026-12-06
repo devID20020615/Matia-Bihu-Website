@@ -37,6 +37,7 @@ html {
   scrollbar-gutter: stable;
   overflow-x: clip;
   background-color: var(--bg);
+  font-synthesis-style: none;
 }
 
 html.lenis,
@@ -70,8 +71,19 @@ body {
 }
 
 html[lang="as"] body,
-html[lang="as"] .font-editorial {
+html[lang="as"] .font-editorial,
+[lang="as"],
+[lang="as"] .font-editorial {
   font-family: var(--font-as);
+}
+
+/* Strictly disable italic / oblique styling for all Assamese text sitewide */
+html[lang="as"],
+html[lang="as"] *,
+[lang="as"],
+[lang="as"] * {
+  font-style: normal !important;
+  font-synthesis-style: none;
 }
 
 .dark body {
@@ -91,7 +103,8 @@ html[lang="as"] .font-editorial {
   text-transform: uppercase;
 }
 
-html[lang="as"] .font-kicker {
+html[lang="as"] .font-kicker,
+[lang="as"] .font-kicker {
   font-family: var(--font-as);
   letter-spacing: 0.06em;
   text-transform: none;

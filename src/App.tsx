@@ -203,6 +203,7 @@ function PublicSiteView({
   return (
     <SmoothScrollProvider enabled={!isPreview && !prefersReduced}>
       <div
+        lang={lang}
         style={appearanceStyle}
         className={`${theme === 'dark' ? 'dark' : ''} min-h-[100svh] flex flex-col bg-[var(--bg)] text-[var(--ink)] selection:bg-[var(--crimson)] selection:text-[#efe5ce]`}
       >
