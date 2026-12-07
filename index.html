@@ -51,11 +51,26 @@
         "@context": "https://schema.org",
         "@graph": [
           {
+            "@type": "Organization",
+            "@id": "https://matiaanchalikrongalibihu.vercel.app/#organization",
+            "name": "Matia Anchalik Rongali Bihu Sanmilani",
+            "alternateName": ["Matia Bihu", "Matia Rongali Bihu"],
+            "url": "https://matiaanchalikrongalibihu.vercel.app/",
+            "logo": "https://matiaanchalikrongalibihu.vercel.app/logo.png",
+            "sameAs": [
+              "https://www.instagram.com/matiaanchalikrongalibihu/",
+              "https://www.facebook.com/MatiaAnchalikRongaliBihu"
+            ]
+          },
+          {
             "@type": "WebSite",
             "@id": "https://matiaanchalikrongalibihu.vercel.app/#website",
             "name": "Matia Anchalik Rongali Bihu Sanmilani",
             "alternateName": ["Matia Bihu", "Matia Rongali Bihu"],
             "url": "https://matiaanchalikrongalibihu.vercel.app/",
+            "publisher": {
+              "@id": "https://matiaanchalikrongalibihu.vercel.app/#organization"
+            },
             "inLanguage": ["en", "as"]
           },
           {
@@ -81,10 +96,7 @@
               }
             },
             "organizer": {
-              "@type": "Organization",
-              "name": "Matia Anchalik Rongali Bihu Sanmilani",
-              "url": "https://matiaanchalikrongalibihu.vercel.app/",
-              "logo": "https://matiaanchalikrongalibihu.vercel.app/favicon.png"
+              "@id": "https://matiaanchalikrongalibihu.vercel.app/#organization"
             }
           },
           {
