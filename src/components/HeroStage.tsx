@@ -133,10 +133,11 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
   const heroRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const line1TextRef = useRef<SVGTextElement>(null);
+  const line2TextRef = useRef<SVGTextElement>(null);
   const spotStateRef = useRef({
     x: 0,
     y: 0,
-    idleSince: 0,
     initialized: false,
   });
   const prefersReduced = Boolean(useReducedMotion());
@@ -623,8 +624,11 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
     };
   }, [isMobile]);
 
-  // 1-to-1 cursor-synced golden stage spotlight + smooth idle drift
-  // Zero getBoundingClientRect() inside scroll events — reads geometry only on resize/intersection
+  // Instant 1-to-1 cursor & mobile-touch spotlight + phase-continuous sweep from stopped position:
+  // - Follows cursor/touch 1-to-1 with zero lag while moving
+  // - When pointer/touch stops or leaves, smoothly continues sweeping across the Assamese text
+  //   starting seamlessly from where it stopped (matching recent horizontal direction)
+  // Zero getBoundingClientRect() inside scroll events — reads geometry only on resize/intersection/font load
   useEffect(() => {
     const heroEl = heroRef.current;
     if (!heroEl) return;
@@ -636,6 +640,13 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
       left: 0,
     };
 
+    const textBounds = {
+      centerX: window.innerWidth * 0.5,
+      centerY: window.innerHeight * 0.44,
+      halfSpanX: window.innerWidth * 0.3,
+      halfSpanY: window.innerHeight * 0.11,
+    };
+
     const updateCachedRect = () => {
       const targetEl = stageRef.current && stageRef.current.clientWidth > 0 ? stageRef.current : heroEl;
       const rect = targetEl.getBoundingClientRect();
@@ -643,63 +654,143 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
       cachedRect.height = rect.height || window.innerHeight;
       cachedRect.docTop = rect.top + window.scrollY;
       cachedRect.left = rect.left;
+
+      const r1 = line1TextRef.current?.getBoundingClientRect();
+      const r2 = line2TextRef.current?.getBoundingClientRect();
+      if (r1 && r2 && r1.width > 0 && r2.width > 0) {
+        const rawMinX = Math.min(r1.left, r2.left) - rect.left;
+        const rawMaxX = Math.max(r1.right, r2.right) - rect.left;
+        const rawMinY = Math.min(r1.top, r2.top) - rect.top;
+        const rawMaxY = Math.max(r1.bottom, r2.bottom) - rect.top;
+
+        textBounds.centerX = (rawMinX + rawMaxX) * 0.5;
+        textBounds.centerY = (rawMinY + rawMaxY) * 0.5;
+        textBounds.halfSpanX = Math.max(cachedRect.width * 0.24, (rawMaxX - rawMinX) * 0.44);
+        textBounds.halfSpanY = Math.max(cachedRect.height * 0.08, (rawMaxY - rawMinY) * 0.3);
+      } else {
+        textBounds.centerX = cachedRect.width * 0.5;
+        textBounds.centerY = cachedRect.height * 0.44;
+        textBounds.halfSpanX = cachedRect.width * 0.3;
+        textBounds.halfSpanY = cachedRect.height * 0.11;
+      }
     };
 
-    const applySpot = (x: number, y: number) => {
-      spotStateRef.current.x = x;
-      spotStateRef.current.y = y;
-      heroEl.style.setProperty('--mx', `${x.toFixed(1)}px`);
-      heroEl.style.setProperty('--my', `${y.toFixed(1)}px`);
+    const applySpotPos = (x: number, y: number) => {
+      const clampedX = Math.max(0, Math.min(cachedRect.width, x));
+      const clampedY = Math.max(0, Math.min(cachedRect.height, y));
+      spotStateRef.current.x = clampedX;
+      spotStateRef.current.y = clampedY;
+      heroEl.style.setProperty('--mx', `${clampedX.toFixed(1)}px`);
+      heroEl.style.setProperty('--my', `${clampedY.toFixed(1)}px`);
+    };
+
+    const applySpotPulse = (scale: number, glow: number) => {
+      heroEl.style.setProperty('--spot-scale', scale.toFixed(4));
+      heroEl.style.setProperty('--spot-alpha-1', (0.30 * glow).toFixed(3));
+      heroEl.style.setProperty('--spot-alpha-2', (0.12 * glow).toFixed(3));
+      heroEl.style.setProperty('--spot-blur', `${(18 * scale).toFixed(2)}px`);
+      heroEl.style.setProperty('--spot-halo-alpha', Math.min(0.75, 0.42 * glow).toFixed(3));
+      heroEl.style.setProperty('--spot-brightness', (0.94 + (glow - 1) * 0.65).toFixed(3));
     };
 
     updateCachedRect();
-    applySpot(cachedRect.width * 0.5, cachedRect.height * 0.44);
-    spotStateRef.current.initialized = true;
+    if (!spotStateRef.current.initialized) {
+      applySpotPos(textBounds.centerX, textBounds.centerY);
+      spotStateRef.current.initialized = true;
+    } else {
+      applySpotPos(spotStateRef.current.x, spotStateRef.current.y);
+    }
+    applySpotPulse(1, 1);
 
     let isHeroVisible = true;
-    let isPointerInside = false;
+    let isTouchActive = false;
+    let sweepActive = true;
     let lastScrollTime = 0;
-    let pointerRafId = 0;
+    let lastMoveTime = 0;
+    let lastDirX = 1;
+    let sweepStartTime = performance.now();
+    let sweepPhaseX0 = 0;
+    let sweepPhaseY0 = 0;
+    let pulseStrength = 0.55;
+    let pulsePhaseStart = performance.now();
     let resizeRafId = 0;
-    let idleRafId = 0;
-    let pendingClientX = 0;
-    let pendingClientY = 0;
+    let loopRafId = 0;
 
-    spotStateRef.current.idleSince = 0;
+    const beginSweepFrom = (x: number, y: number, now: number) => {
+      const spanX = textBounds.halfSpanX || 1;
+      const spanY = textBounds.halfSpanY || 1;
+      const normX = Math.max(-1, Math.min(1, (x - textBounds.centerX) / spanX));
+      const normY = Math.max(-1, Math.min(1, (y - textBounds.centerY) / spanY));
+
+      const baseSin = Math.asin(normX);
+      sweepPhaseX0 = lastDirX < 0 ? Math.PI - baseSin : baseSin;
+      sweepPhaseY0 = Math.acos(normY);
+      sweepStartTime = now;
+      sweepActive = true;
+    };
+
+    beginSweepFrom(spotStateRef.current.x, spotStateRef.current.y, performance.now());
+
+    const projectClientToStage = (clientX: number, clientY: number) => {
+      const currentTop = isMobile
+        ? Math.min(0, panStateRef.current.maxPanPx - window.scrollY)
+        : cachedRect.docTop - window.scrollY;
+      return {
+        relX: clientX - cachedRect.left,
+        relY: clientY - currentTop,
+      };
+    };
 
     const handlePointerMove = (e: PointerEvent) => {
       if (!isHeroVisible || e.pointerType === 'touch') return;
-      pendingClientX = e.clientX;
-      pendingClientY = e.clientY;
-
-      if (!pointerRafId) {
-        pointerRafId = window.requestAnimationFrame(() => {
-          pointerRafId = 0;
-          const currentTop = isMobile
-            ? Math.min(0, panStateRef.current.maxPanPx - window.scrollY)
-            : cachedRect.docTop - window.scrollY;
-          const relX = pendingClientX - cachedRect.left;
-          const relY = pendingClientY - currentTop;
-          if (
-            relX >= 0 &&
-            relX <= cachedRect.width &&
-            relY >= 0 &&
-            relY <= cachedRect.height
-          ) {
-            isPointerInside = true;
-            spotStateRef.current.idleSince = performance.now();
-            applySpot(relX, relY);
-          } else {
-            isPointerInside = false;
-            spotStateRef.current.idleSince = 0;
-          }
-        });
+      const { relX, relY } = projectClientToStage(e.clientX, e.clientY);
+      if (
+        relX >= 0 &&
+        relX <= cachedRect.width &&
+        relY >= 0 &&
+        relY <= cachedRect.height
+      ) {
+        const dx = relX - spotStateRef.current.x;
+        if (Math.abs(dx) > 0.5) {
+          lastDirX = dx > 0 ? 1 : -1;
+        }
+        sweepActive = false;
+        lastMoveTime = performance.now();
+        applySpotPos(relX, relY);
       }
     };
 
     const handlePointerLeave = () => {
-      isPointerInside = false;
-      spotStateRef.current.idleSince = 0;
+      if (!sweepActive) {
+        beginSweepFrom(spotStateRef.current.x, spotStateRef.current.y, performance.now());
+      }
+    };
+
+    const handleTouchAnchor = (e: TouchEvent) => {
+      if (!isHeroVisible || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const { relX, relY } = projectClientToStage(touch.clientX, touch.clientY);
+      if (
+        relX >= 0 &&
+        relX <= cachedRect.width &&
+        relY >= 0 &&
+        relY <= cachedRect.height
+      ) {
+        const dx = relX - spotStateRef.current.x;
+        if (Math.abs(dx) > 0.5) {
+          lastDirX = dx > 0 ? 1 : -1;
+        }
+        isTouchActive = true;
+        sweepActive = false;
+        lastMoveTime = performance.now();
+        applySpotPos(relX, relY);
+      }
+    };
+
+    const handleTouchEnd = () => {
+      if (!isTouchActive) return;
+      isTouchActive = false;
+      beginSweepFrom(spotStateRef.current.x, spotStateRef.current.y, performance.now());
     };
 
     const onResize = () => {
@@ -707,7 +798,15 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
       resizeRafId = window.requestAnimationFrame(() => {
         resizeRafId = 0;
         if (isHeroVisible) {
+          const prevW = cachedRect.width || 1;
+          const prevH = cachedRect.height || 1;
+          const normX = spotStateRef.current.x / prevW;
+          const normY = spotStateRef.current.y / prevH;
           updateCachedRect();
+          applySpotPos(normX * cachedRect.width, normY * cachedRect.height);
+          if (sweepActive) {
+            beginSweepFrom(spotStateRef.current.x, spotStateRef.current.y, performance.now());
+          }
         }
       });
     };
@@ -717,33 +816,61 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
       lastScrollTime = performance.now();
     };
 
-    const startIdleLoop = () => {
-      if (prefersReduced || idleRafId || !isHeroVisible) return;
+    const startLoop = () => {
+      if (prefersReduced || loopRafId || !isHeroVisible) return;
+      let prevTime = performance.now();
       const tick = (t: number) => {
         if (!isHeroVisible) {
-          idleRafId = 0;
+          loopRafId = 0;
           return;
         }
-        const isActivelyScrolling = t - lastScrollTime < 140;
-        const shouldAutoSweep =
-          !isPointerInside || t - spotStateRef.current.idleSince > 1100;
+        const dt = Math.min(64, Math.max(1, t - prevTime));
+        prevTime = t;
 
-        if (!isActivelyScrolling && shouldAutoSweep) {
-          const targetX = cachedRect.width * (0.5 + 0.3 * Math.sin(t / 2100));
-          const targetY = cachedRect.height * (0.44 + 0.11 * Math.cos(t / 1550));
-          const nextX = spotStateRef.current.x + (targetX - spotStateRef.current.x) * 0.055;
-          const nextY = spotStateRef.current.y + (targetY - spotStateRef.current.y) * 0.055;
-          applySpot(nextX, nextY);
+        const isActivelyScrolling = t - lastScrollTime < 140;
+
+        if (!isActivelyScrolling) {
+          // Enter phase-aligned sweep seamlessly when pointer slows/stops
+          if (!sweepActive && !isTouchActive && lastMoveTime > 0 && t - lastMoveTime > 180) {
+            beginSweepFrom(spotStateRef.current.x, spotStateRef.current.y, t);
+          }
+
+          if (sweepActive) {
+            const elapsed = t - sweepStartTime;
+            const targetX =
+              textBounds.centerX + textBounds.halfSpanX * Math.sin(sweepPhaseX0 + elapsed / 2200);
+            const targetY =
+              textBounds.centerY + textBounds.halfSpanY * Math.cos(sweepPhaseY0 + elapsed / 1650);
+            const lerp = 1 - Math.pow(1 - 0.08, dt / 16.67);
+            const nextX = spotStateRef.current.x + (targetX - spotStateRef.current.x) * lerp;
+            const nextY = spotStateRef.current.y + (targetY - spotStateRef.current.y) * lerp;
+            applySpotPos(nextX, nextY);
+          }
+
+          const targetStrength = sweepActive ? 0.55 : 0;
+          const blendRate = sweepActive ? 0.004 * dt : 0.012 * dt;
+          const prevStrength = pulseStrength;
+          pulseStrength += (targetStrength - pulseStrength) * Math.min(1, blendRate);
+
+          if (prevStrength < 0.04 && pulseStrength >= 0.04) {
+            pulsePhaseStart = t;
+          }
+
+          const wave = Math.sin(((t - pulsePhaseStart) / 3600) * Math.PI * 2);
+          const scale = 1 + pulseStrength * (0.02 + 0.09 * wave);
+          const glow = 1 + pulseStrength * (0.02 + 0.16 * wave);
+          applySpotPulse(scale, glow);
         }
-        idleRafId = window.requestAnimationFrame(tick);
+
+        loopRafId = window.requestAnimationFrame(tick);
       };
-      idleRafId = window.requestAnimationFrame(tick);
+      loopRafId = window.requestAnimationFrame(tick);
     };
 
-    const stopIdleLoop = () => {
-      if (idleRafId) {
-        window.cancelAnimationFrame(idleRafId);
-        idleRafId = 0;
+    const stopLoop = () => {
+      if (loopRafId) {
+        window.cancelAnimationFrame(loopRafId);
+        loopRafId = 0;
       }
     };
 
@@ -755,14 +882,21 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
               isHeroVisible = Boolean(entry?.isIntersecting);
               if (isHeroVisible) {
                 updateCachedRect();
-                startIdleLoop();
+                startLoop();
               } else {
-                stopIdleLoop();
+                stopLoop();
               }
             },
             { threshold: 0.02 }
           )
         : null;
+
+    let mounted = true;
+    document.fonts?.ready.then(() => {
+      if (mounted && isHeroVisible) {
+        updateCachedRect();
+      }
+    });
 
     io?.observe(heroEl);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
@@ -770,22 +904,30 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
     heroEl.addEventListener('mouseleave', handlePointerLeave, { passive: true });
     document.addEventListener('mouseleave', handlePointerLeave, { passive: true });
     window.addEventListener('blur', handlePointerLeave, { passive: true });
+    heroEl.addEventListener('touchstart', handleTouchAnchor, { passive: true });
+    heroEl.addEventListener('touchmove', handleTouchAnchor, { passive: true });
+    heroEl.addEventListener('touchend', handleTouchEnd, { passive: true });
+    heroEl.addEventListener('touchcancel', handleTouchEnd, { passive: true });
     window.addEventListener('resize', onResize, { passive: true });
     window.addEventListener('scroll', onScrollStamp, { passive: true });
-    startIdleLoop();
+    startLoop();
 
     return () => {
+      mounted = false;
       io?.disconnect();
       window.removeEventListener('pointermove', handlePointerMove);
       heroEl.removeEventListener('pointerleave', handlePointerLeave);
       heroEl.removeEventListener('mouseleave', handlePointerLeave);
       document.removeEventListener('mouseleave', handlePointerLeave);
       window.removeEventListener('blur', handlePointerLeave);
+      heroEl.removeEventListener('touchstart', handleTouchAnchor);
+      heroEl.removeEventListener('touchmove', handleTouchAnchor);
+      heroEl.removeEventListener('touchend', handleTouchEnd);
+      heroEl.removeEventListener('touchcancel', handleTouchEnd);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onScrollStamp);
-      if (pointerRafId) window.cancelAnimationFrame(pointerRafId);
       if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
-      stopIdleLoop();
+      stopLoop();
     };
   }, [prefersReduced, isMobile]);
 
@@ -849,7 +991,7 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
-            background: `radial-gradient(circle clamp(200px, 34vw, 520px) at var(--mx, 50%) var(--my, 44%), rgba(211, 163, 71, 0.30) 0%, rgba(185, 138, 46, 0.12) 38%, transparent 72%), linear-gradient(180deg, rgba(17, 8, 7, ${topFadeAlpha}) 0%, rgba(17, 8, 7, ${midFadeAlpha}) 45%, rgba(17, 8, 7, ${lowerFadeAlpha}) 90%, rgba(17, 8, 7, ${bottomEdgeAlpha}) 100%)`,
+            background: `radial-gradient(circle calc(clamp(200px, 34vw, 520px) * var(--spot-scale, 1)) at var(--mx, 50%) var(--my, 44%), rgba(211, 163, 71, var(--spot-alpha-1, 0.30)) 0%, rgba(185, 138, 46, var(--spot-alpha-2, 0.12)) 38%, transparent 72%), linear-gradient(180deg, rgba(17, 8, 7, ${topFadeAlpha}) 0%, rgba(17, 8, 7, ${midFadeAlpha}) 45%, rgba(17, 8, 7, ${lowerFadeAlpha}) 90%, rgba(17, 8, 7, ${bottomEdgeAlpha}) 100%)`,
           }}
         />
 
@@ -933,6 +1075,7 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
                 <svg className="w-full overflow-visible block" style={svgContainerStyle}>
                   <g>
                     <text
+                      ref={line1TextRef}
                       x="50%"
                       y="36.5%"
                       textAnchor="middle"
@@ -942,6 +1085,7 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
                       {site.hero.line1}
                     </text>
                     <text
+                      ref={line2TextRef}
                       x="50%"
                       y="79.5%"
                       textAnchor="middle"

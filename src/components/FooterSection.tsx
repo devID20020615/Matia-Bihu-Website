@@ -271,10 +271,23 @@ export function FooterSection({
             showContactHero ? 'border-t border-[#efe5ce]/16 pt-6' : ''
           } flex flex-col sm:flex-row sm:items-center justify-between gap-4 font-kicker text-[#efe5ce]/65`}
         >
-          <span className="break-words">
-            © {displayYear} {site.footer.copyright[lang] || UI_COPY.footer.copyright[lang]} ·{' '}
-            {site.footer.established[lang] || UI_COPY.footer.established[lang]}
-          </span>
+          <div className="space-y-1.5 min-w-0">
+            <p className="break-words">
+              © {displayYear} {site.footer.copyright[lang] || UI_COPY.footer.copyright[lang]} ·{' '}
+              {site.footer.established[lang] || UI_COPY.footer.established[lang]}
+            </p>
+            <p className="break-words text-[#efe5ce]/55">
+              Designed and developed by:{' '}
+              <a
+                href="https://www.instagram.com/dev_iddddddd/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#d3a347]/90 hover:text-[#e0b356] underline underline-offset-4 decoration-[#d3a347]/45 hover:decoration-[#e0b356] transition-colors"
+              >
+                Devid Saud
+              </a>
+            </p>
+          </div>
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <span>{site.footer.place[lang] || UI_COPY.footer.place[lang]}</span>

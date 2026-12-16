@@ -158,19 +158,20 @@ html[lang="as"] .font-kicker,
   stroke-width: var(--bihu-stroke);
   stroke-linejoin: round;
   stroke-linecap: round;
-  filter: drop-shadow(0 0 18px rgba(211, 163, 71, 0.42));
+  filter: drop-shadow(0 0 var(--spot-blur, 18px) rgba(211, 163, 71, var(--spot-halo-alpha, 0.42)))
+    brightness(var(--spot-brightness, 1));
 }
 
 .bihu-spotlight-mask {
   mask-image: radial-gradient(
-    circle clamp(165px, 23vw, 360px) at var(--mx, 50%) var(--my, 44%),
+    circle calc(clamp(165px, 23vw, 360px) * var(--spot-scale, 1)) at var(--mx, 50%) var(--my, 44%),
     #000 0%,
     rgba(0, 0, 0, 0.92) 28%,
     rgba(0, 0, 0, 0.36) 58%,
     transparent 100%
   );
   -webkit-mask-image: radial-gradient(
-    circle clamp(165px, 23vw, 360px) at var(--mx, 50%) var(--my, 44%),
+    circle calc(clamp(165px, 23vw, 360px) * var(--spot-scale, 1)) at var(--mx, 50%) var(--my, 44%),
     #000 0%,
     rgba(0, 0, 0, 0.92) 28%,
     rgba(0, 0, 0, 0.36) 58%,
