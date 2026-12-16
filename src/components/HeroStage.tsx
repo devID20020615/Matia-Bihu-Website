@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Language, UI_COPY, toAssameseDigits } from '../data/festivalData';
 import { CmsArtistRecord, SiteStateData } from '../types/cms';
@@ -128,6 +128,8 @@ interface HeroStageProps {
 }
 
 export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroStageProps) {
+  const rawMaskId = useId();
+  const maskId = `bihu-hollow-mask-${rawMaskId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const heroRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -813,39 +815,6 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
             : 'contents'
         }
       >
-        {/* Inline SVG exterior-only silhouette filter — merges Assamese matra & conjunct contours before outlining */}
-        <svg
-          aria-hidden="true"
-          className="absolute w-0 h-0 pointer-events-none"
-          focusable="false"
-        >
-          <defs>
-            <filter
-              id="bihu-clean-outline"
-              x="-6%"
-              y="-6%"
-              width="112%"
-              height="112%"
-              colorInterpolationFilters="sRGB"
-            >
-              <feMorphology
-                in="SourceAlpha"
-                operator="dilate"
-                radius="1.15"
-                result="dilated"
-              />
-              <feComposite
-                in="dilated"
-                in2="SourceAlpha"
-                operator="out"
-                result="ring"
-              />
-              <feFlood floodColor="#d3a347" floodOpacity="0.58" result="gold" />
-              <feComposite in="gold" in2="ring" operator="in" />
-            </filter>
-          </defs>
-        </svg>
-
         {/* Night Stage Photography with CMS-controlled overall darkness — waits for live CMS URL before painting so old fallback image never flashes */}
         {heroImageReady && !imgFailed && site.hero.backgroundImage && (
           <img
@@ -887,40 +856,106 @@ export function HeroStage({ lang, site, artists, heroImageReady = true }: HeroSt
         {/* Drifting Kopou Phul petals */}
         {features.showKopouPetals && <KopouPetalsCanvas density="hero" />}
 
-        {/* Sculptural Assamese Display — Clean Exterior Outline */}
-        <div className="absolute inset-0 grid place-items-center pb-[8svh] px-[5vw] pointer-events-none select-none z-[3]">
-          <h1
-            aria-label={`${site.brand.en} — ${site.hero.line1} ${site.hero.line2}`}
-            className="bihu-glyph-outline text-center leading-[1.28] py-6"
-            style={{
-              fontFamily: '"Noto Serif Bengali", serif',
-              fontWeight: 600,
-              fontSize: 'clamp(28px, 7.4vw, 118px)',
-            }}
-          >
-            <span className="block">{site.hero.line1}</span>
-            <span className="block">{site.hero.line2}</span>
-          </h1>
-        </div>
+        {/* Accessible document title */}
+        <h1 className="sr-only">
+          {site.brand.en} — {site.hero.line1} {site.hero.line2}
+        </h1>
 
-        {/* Illuminated Golden Layer — Exact 1:1 cursor sync */}
-        <div
-          aria-hidden="true"
-          className="bihu-spotlight-mask absolute inset-0 grid place-items-center pb-[8svh] px-[5vw] pointer-events-none select-none z-[3]"
-        >
-          <div
-            className="text-center leading-[1.28] py-6 text-[#e0b356]"
-            style={{
-              fontFamily: '"Noto Serif Bengali", serif',
-              fontWeight: 600,
-              fontSize: 'clamp(28px, 7.4vw, 118px)',
-              textShadow: '0 0 22px rgba(211, 163, 71, 0.42)',
-            }}
-          >
-            <span className="block">{site.hero.line1}</span>
-            <span className="block">{site.hero.line2}</span>
-          </div>
-        </div>
+        {/* Sculptural Assamese Display — Merged exterior-only Retina vector outline (zero internal matra overlaps) */}
+        {(() => {
+          const svgContainerStyle: React.CSSProperties = {
+            height: '3.15em',
+            fontFamily: '"Noto Serif Bengali", serif',
+            fontWeight: 600,
+            fontSize: 'clamp(26px, 8.2vw, 118px)',
+            fontStyle: 'normal',
+          };
+          const svgTextStyle: React.CSSProperties = {
+            fontFamily: '"Noto Serif Bengali", serif',
+            fontWeight: 600,
+            fontSize: 'clamp(26px, 8.2vw, 118px)',
+            fontStyle: 'normal',
+          };
+
+          return (
+            <>
+              <div
+                aria-hidden="true"
+                className="bihu-hero-layer absolute inset-0 grid place-items-center pb-[8svh] px-[4vw] pointer-events-none select-none z-[3]"
+              >
+                <svg className="w-full overflow-visible block" style={svgContainerStyle}>
+                  <defs>
+                    <mask
+                      id={maskId}
+                      maskUnits="userSpaceOnUse"
+                      x="-10%"
+                      y="-15%"
+                      width="120%"
+                      height="130%"
+                    >
+                      <rect x="-10%" y="-15%" width="120%" height="130%" fill="white" />
+                      <text x="50%" y="36.5%" textAnchor="middle" fill="black" style={svgTextStyle}>
+                        {site.hero.line1}
+                      </text>
+                      <text x="50%" y="79.5%" textAnchor="middle" fill="black" style={svgTextStyle}>
+                        {site.hero.line2}
+                      </text>
+                    </mask>
+                  </defs>
+                  <g mask={`url(#${maskId})`}>
+                    <text
+                      x="50%"
+                      y="36.5%"
+                      textAnchor="middle"
+                      className="bihu-svg-outline-text"
+                      style={svgTextStyle}
+                    >
+                      {site.hero.line1}
+                    </text>
+                    <text
+                      x="50%"
+                      y="79.5%"
+                      textAnchor="middle"
+                      className="bihu-svg-outline-text"
+                      style={svgTextStyle}
+                    >
+                      {site.hero.line2}
+                    </text>
+                  </g>
+                </svg>
+              </div>
+
+              {/* Illuminated Golden Layer — Exact 1:1 vector & cursor sync */}
+              <div
+                aria-hidden="true"
+                className="bihu-hero-layer bihu-spotlight-mask absolute inset-0 grid place-items-center pb-[8svh] px-[4vw] pointer-events-none select-none z-[3]"
+              >
+                <svg className="w-full overflow-visible block" style={svgContainerStyle}>
+                  <g>
+                    <text
+                      x="50%"
+                      y="36.5%"
+                      textAnchor="middle"
+                      className="bihu-svg-lit-text"
+                      style={svgTextStyle}
+                    >
+                      {site.hero.line1}
+                    </text>
+                    <text
+                      x="50%"
+                      y="79.5%"
+                      textAnchor="middle"
+                      className="bihu-svg-lit-text"
+                      style={svgTextStyle}
+                    >
+                      {site.hero.line2}
+                    </text>
+                  </g>
+                </svg>
+              </div>
+            </>
+          );
+        })()}
 
         {/* Minimalist Lower Hero Metadata Row */}
         <div className="relative z-10 w-full max-w-[1440px] mx-auto px-[4vw] pb-[44px] pt-24 flex items-end justify-end">

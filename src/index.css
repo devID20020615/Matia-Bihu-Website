@@ -137,31 +137,43 @@ html[lang="as"] .font-kicker,
     radial-gradient(rgba(211, 163, 71, 0.2) 0.65px, transparent 0.65px);
 }
 
-/* Hero spotlight calligraphy: exterior-only unified outline cached on its own static GPU texture */
-.bihu-glyph-outline {
-  color: #d3a347;
-  filter: url(#bihu-clean-outline);
-  contain: paint;
+/* Hero spotlight calligraphy: Retina vector SVG mask outline + exact-aligned gold spotlight */
+.bihu-hero-layer {
+  --bihu-stroke: clamp(1.8px, 0.24vw, 2.8px);
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
-  will-change: transform;
+}
+
+.bihu-svg-outline-text {
+  fill: none;
+  stroke: rgba(211, 163, 71, 0.86);
+  stroke-width: var(--bihu-stroke);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.bihu-svg-lit-text {
+  fill: #e0b356;
+  stroke: #e0b356;
+  stroke-width: var(--bihu-stroke);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 18px rgba(211, 163, 71, 0.42));
 }
 
 .bihu-spotlight-mask {
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
   mask-image: radial-gradient(
-    circle clamp(150px, 22vw, 350px) at var(--mx, 50%) var(--my, 44%),
+    circle clamp(165px, 23vw, 360px) at var(--mx, 50%) var(--my, 44%),
     #000 0%,
-    rgba(0, 0, 0, 0.9) 26%,
-    rgba(0, 0, 0, 0.32) 58%,
+    rgba(0, 0, 0, 0.92) 28%,
+    rgba(0, 0, 0, 0.36) 58%,
     transparent 100%
   );
   -webkit-mask-image: radial-gradient(
-    circle clamp(150px, 22vw, 350px) at var(--mx, 50%) var(--my, 44%),
+    circle clamp(165px, 23vw, 360px) at var(--mx, 50%) var(--my, 44%),
     #000 0%,
-    rgba(0, 0, 0, 0.9) 26%,
-    rgba(0, 0, 0, 0.32) 58%,
+    rgba(0, 0, 0, 0.92) 28%,
+    rgba(0, 0, 0, 0.36) 58%,
     transparent 100%
   );
 }
