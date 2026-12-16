@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion, useScroll } from 'motion/react';
+import { Analytics } from '@vercel/analytics/react';
 import { Language } from './data/festivalData';
 import { CmsProvider, useCms } from './context/CmsContext';
 import { SmoothScrollProvider } from './context/SmoothScrollContext';
@@ -707,6 +708,7 @@ export default function App() {
           navigateTo={navigateTo}
         />
       </CmsProvider>
+      <Analytics />
     </ErrorBoundary>
   );
 }
